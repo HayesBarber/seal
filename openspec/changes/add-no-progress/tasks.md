@@ -6,4 +6,4 @@
 
 ## 2. Directory output
 
-- [ ] 2.1 Test encrypt and decrypt with a pseudo-terminal. Check default frames, suppression of frames and cleanup characters, prompts, errors, totals and exit codes. Check redirected stderr and Ctrl+C with partial totals and exit code 130. Run `go test -race ./...`. Commit the tests with this checkbox update.
+- [x] 2.1 Test encrypt and decrypt with a pseudo-terminal. Check default frames, suppression of frames and cleanup characters, prompts, errors, totals and exit codes. Check redirected stderr and Ctrl+C with partial totals and exit code 130. Run `go test -race ./...`. Commit the tests with this checkbox update.

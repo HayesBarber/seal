@@ -154,7 +154,7 @@ func TestTree(t *testing.T) {
 			args = append(args, "-o")
 		}
 		log.Reset()
-		if execute(args, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log) != 0 || out.Len() != 0 || strings.Count(log.String(), "multiple hard links") != 2 {
+		if execute(args, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log) != 0 || out.Len() != 0 || strings.Count(log.String(), "multiple hard links") != 2 || strings.Contains(log.String(), "\r") {
 			t.Fatal(log.String())
 		}
 		entries, err := os.ReadDir(".git")
