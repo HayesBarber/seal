@@ -2,7 +2,7 @@
 
 ## 1. Command options and spinner control
 
-- [ ] 1.1 Bind --no-progress to both commands. Update help and use the empty spinner callback when selected. Test both flag positions, help, single files and spinner start and stop. Run `go test ./...`. Commit the changes with this checkbox update.
+- [x] 1.1 Bind --no-progress to both commands. Update help and use the empty spinner callback when selected. Test both flag positions, help, single files and spinner start and stop. Run `go test ./...`. Commit the changes with this checkbox update.
 
 ## 2. Directory output
 

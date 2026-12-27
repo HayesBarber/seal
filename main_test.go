@@ -37,6 +37,9 @@ func TestPaths(t *testing.T) {
 
 func TestFlags(t *testing.T) {
 	for _, op := range []string{"encrypt", "decrypt"} {
+		for _, args := range []string{" --no-progress -r .", " . -r --no-progress"} {
+			check(t, op+args, &request{operation: op, path: ".", recursive: true, noProgress: true}, "")
+		}
 		check(t, op+" -r .", &request{operation: op, path: ".", recursive: true}, "")
 		check(t, op+" . --recursive", &request{operation: op, path: ".", recursive: true}, "")
 		check(t, op+" --bad x", nil, "unknown flag")
@@ -68,7 +71,7 @@ func TestHelp(t *testing.T) {
 			if op == "" {
 				expected = append(expected, "encrypt", "decrypt")
 			} else {
-				expected = append(expected, "--recursive")
+				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner")
 			}
 			if err != nil || stderr.Len() != 0 || strings.Contains(out.String(), "--obfuscate") != (op == "encrypt") {
 				t.Fatalf("%v %q %q", err, out.String(), stderr.String())
@@ -102,7 +105,7 @@ func TestCommands(t *testing.T) {
 			t.Fatal(e, "file changed")
 		}
 	}
-	run("decrypt", nil, 0, "1 skipped")
+	run("decrypt --no-progress", nil, 0, "1 skipped")
 	checkBytes(original)
 	run("encrypt -r", password, 0, "1 encrypted")
 	cipher, e := os.ReadFile(p)
@@ -120,6 +123,12 @@ func TestCommands(t *testing.T) {
 	run("encrypt", nil, 1, "268435457")
 	p = t.TempDir()
 	run("encrypt", nil, 1, "requires -r")
+}
+
+func TestDisabledSpinner(t *testing.T) {
+	spin := spinner(os.Stderr, true)
+	spin(true)
+	spin(false)
 }
 
 func TestTree(t *testing.T) {
