@@ -85,15 +85,15 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if sealed && encrypt {
 		return "already encrypted", nil
 	}
-	if r.ctx != nil && r.ctx.Err() != nil {
-		return "", r.ctx.Err()
+	if ctxErr := r.interruption(); ctxErr != nil {
+		return "", ctxErr
 	}
 	password, err := prompt(encrypt)
 	if err != nil {
 		return "", err
 	}
-	if r.ctx != nil && r.ctx.Err() != nil {
-		return "", r.ctx.Err()
+	if ctxErr := r.interruption(); ctxErr != nil {
+		return "", ctxErr
 	}
 	var result []byte
 	var name string
@@ -132,8 +132,8 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if current.Size() != info.Size() || current.Sys().(*syscall.Stat_t).Nlink != 1 || !current.ModTime().Equal(info.ModTime()) {
 		return "", errors.New("file changed during processing")
 	}
-	if r.ctx != nil && r.ctx.Err() != nil {
-		return "", r.ctx.Err()
+	if ctxErr := r.interruption(); ctxErr != nil {
+		return "", ctxErr
 	}
 	write := (*os.File).WriteAt
 	if r.ops != nil && r.ops.write != nil {
@@ -175,4 +175,11 @@ func randomTarget(dir string, random io.Reader) (string, error) {
 			return "", err
 		}
 	}
+}
+
+func (r request) interruption() error {
+	if r.interrupt == nil {
+		return nil
+	}
+	return (*r.interrupt).Err()
 }
