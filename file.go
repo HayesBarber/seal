@@ -23,9 +23,6 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if errors.Is(err, syscall.ELOOP) {
 		return "symbolic link", nil
 	}
-	if errors.Is(err, syscall.EISDIR) && r.recursive {
-		return "", errors.New("recursive processing is unavailable")
-	}
 	if err != nil {
 		return "", err
 	}
@@ -54,7 +51,17 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if info.Size() > maxEnvelope || (!sealed && info.Size() > limit) {
 		return "", fmt.Errorf("size %d exceeds the limit", info.Size())
 	}
-	data := make([]byte, int(info.Size()))
+	var data []byte
+	if r.input != nil {
+		data = *r.input
+	}
+	if cap(data) < int(info.Size()) {
+		data = make([]byte, int(info.Size()))
+		if r.input != nil {
+			*r.input = data
+		}
+	}
+	data = data[:info.Size()]
 	defer clear(data)
 	if _, err = io.ReadFull(f, data); err != nil {
 		return "", err
@@ -70,7 +77,6 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 		return "already encrypted", nil
 	}
 	password, err := prompt(encrypt)
-	defer clear(password)
 	if err != nil {
 		return "", err
 	}

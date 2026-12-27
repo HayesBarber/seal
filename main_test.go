@@ -119,5 +119,75 @@ func TestCommands(t *testing.T) {
 	}
 	run("encrypt", nil, 1, "268435457")
 	p = t.TempDir()
-	run("encrypt -r", nil, 1, "unavailable")
+	run("encrypt", nil, 1, "requires -r")
+}
+
+func TestTree(t *testing.T) {
+	t.Chdir(t.TempDir())
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Mkdir(".git", 0700))
+	must(os.WriteFile(".git/.hidden", []byte("notes"), 0600))
+	must(os.Symlink(".git", "link"))
+	must(os.WriteFile("a", nil, 0600))
+	must(os.Link("a", "b"))
+	for _, op := range []string{"encrypt", "decrypt"} {
+		var out, log bytes.Buffer
+		if execute([]string{op, "."}, nil, &out, &log) != 1 || !strings.Contains(log.String(), "Usage") {
+			t.Fatal(log.String())
+		}
+		args := []string{op, "--recursive", "."}
+		if op == "encrypt" {
+			args = append(args, "-o")
+		}
+		log.Reset()
+		if execute(args, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log) != 0 || out.Len() != 0 || strings.Count(log.String(), "multiple hard links") != 2 {
+			t.Fatal(log.String())
+		}
+		entries, err := os.ReadDir(".git")
+		must(err)
+		if len(entries) != 1 || (entries[0].Name() == ".hidden") != (op == "decrypt") {
+			t.Fatal(entries)
+		}
+	}
+}
+
+func TestMixedTree(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put := func(path string, data []byte) {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("taken", nil)
+	var log bytes.Buffer
+	if execute([]string{"decrypt", "-r", "."}, nil, nil, &log) != 0 || !strings.Contains(log.String(), "1 skipped") {
+		t.Fatal(log.String())
+	}
+	put("broken", []byte("SEAL"))
+	put("big", nil)
+	if err := os.Truncate("big", limit+1); err != nil {
+		t.Fatal(err)
+	}
+	put("valid", []byte("ok"))
+	calls := 0
+	prompt := func(bool) ([]byte, error) { calls++; return []byte("pw"), nil }
+	if execute([]string{"encrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 1 || !strings.Contains(log.String(), "268435457") || !strings.Contains(log.String(), "2 encrypted, 0 skipped, 2 failed") {
+		t.Fatal(log.String())
+	}
+	for path, password := range map[string]string{"another": "other", "conflict": "pw"} {
+		data, err := encodeNamed(nil, []byte(password), "taken")
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(path, data)
+	}
+	log.Reset()
+	if execute([]string{"decrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 2 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "2 decrypted, 1 skipped, 3 failed") {
+		t.Fatal(log.String())
+	}
 }
