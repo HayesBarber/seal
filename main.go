@@ -105,7 +105,7 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "After password entry, press Ctrl+C to stop. Seal finishes an active write and rename, reports totals, and exits with code 130.\nWARNING: A forced interruption during a direct write can cause data loss."
+	const warning = "Ctrl+C lets the current write and rename finish. A forced exit can cause data loss."
 	root.Long = "Encrypt or decrypt files up to 256 MiB each.\n\n" + warning
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
