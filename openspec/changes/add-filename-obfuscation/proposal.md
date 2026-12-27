@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-Encrypted metadata and macOS rename operations. Apply after add-seal-cli.
+Encrypted metadata and macOS rename operations. Apply after add-file-encryption-and-decryption.

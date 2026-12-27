@@ -2,7 +2,7 @@
 
 ## 1. Foundation
 
-- [ ] 1.1 Implement both flag forms and protected basenames. Test name length, random collisions and repeated encryption. Commit the verified work and checkbox.
+- [ ] 1.1 Connect the existing obfuscation flag to filename generation and protected basenames. Test name length, random collisions and repeated encryption. Commit the verified work and checkbox.
 
 ## 2. Operation
 

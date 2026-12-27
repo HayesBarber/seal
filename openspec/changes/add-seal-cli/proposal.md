@@ -2,18 +2,19 @@
 
 ## Why
 
-Users need a consistent terminal interface for both operations.
+Users need a buildable command and a stable interface before file operations become available.
 
 ## What Changes
 
-- Parse one path and obtain a password when necessary.
-- Report results and errors on separate streams.
+- Initialize the Go project for a macOS source build.
+- Define encrypt, decrypt, path validation, help and command-specific flags in Cobra.
+- Test command selection without accessing user files.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `seal-cli` covers Cobra and terminal input.
+- `seal-cli` defines the build and command syntax.
 
 ### Modified Capabilities
 
@@ -21,4 +22,4 @@ None.
 
 ## Impact
 
-Cobra and terminal input. Apply after add-file-encryption-and-decryption.
+Apply first. This change adds the Go module, Cobra dependency, executable entry point, tests and source build instructions.

@@ -60,3 +60,41 @@ seal SHALL skip recognized well-formed encrypted input on encryption and ordinar
 #### Scenario: a user decrypts ordinary plaintext
 - **WHEN** a user decrypts ordinary plaintext
 - **THEN** seal counts one skip and preserves the bytes
+
+### Requirement: Hidden input
+seal SHALL request a nonempty password without echo only at the first eligible file.
+
+#### Scenario: encryption starts
+- **WHEN** encryption starts
+- **THEN** seal requests the password twice and accepts matching nonempty entries of any length
+
+#### Scenario: the entries differ or an entry is empty
+- **WHEN** the entries differ or an entry is empty
+- **THEN** seal exits immediately with an error and leaves all files intact
+
+#### Scenario: decryption starts
+- **WHEN** decryption starts
+- **THEN** seal requests one password without confirmation
+
+#### Scenario: a password is necessary without a terminal
+- **WHEN** a password is necessary without a terminal
+- **THEN** seal fails before writing
+
+#### Scenario: all files qualify for routine skips
+- **WHEN** all files qualify for routine skips
+- **THEN** seal omits the password prompt
+
+### Requirement: Results
+seal SHALL send prompts, diagnostics and a one-line summary to stderr and reserve stdout for single-file rename results.
+
+#### Scenario: one file qualifies for a routine skip
+- **WHEN** one file qualifies for a routine skip
+- **THEN** seal reports one skip and returns 0
+
+#### Scenario: processing ends
+- **WHEN** processing ends
+- **THEN** seal reports the number encrypted or decrypted, skipped and failed and returns 0 only with zero failures
+
+#### Scenario: a file fails
+- **WHEN** a file fails
+- **THEN** seal prints its path and reason separately and returns a nonzero code

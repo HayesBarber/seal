@@ -2,59 +2,63 @@
 
 ## Purpose
 
-Give macOS users a consistent terminal interface for file encryption and decryption.
+Define the macOS source build and the command syntax for all seal operations.
 
 ## ADDED Requirements
 
-### Requirement: Command syntax
-seal SHALL accept exactly one path for encrypt or decrypt and show brief usage for invalid input.
+### Requirement: Source build
+The project SHALL provide a Go module and a root executable package that builds on macOS.
 
-#### Scenario: the user supplies zero or two paths
-- **WHEN** the user supplies zero or two paths
-- **THEN** seal exits with a usage error before any write
+#### Scenario: Build from a fresh clone
+- **WHEN** a user runs `go build -o seal .` at the repository root with the documented Go version
+- **THEN** `./seal --help` lists encrypt and decrypt and returns 0
 
-#### Scenario: the user requests -h or --help at either command or the root
-- **WHEN** the user requests -h or --help at either command or the root
-- **THEN** seal prints examples and the risk of data loss during an interrupted overwrite and exits 0
+### Requirement: Command grammar
+seal SHALL accept exactly one path per operation with the following syntax.
 
-#### Scenario: the user passes -o or --obfuscate to decrypt
+```text
+seal encrypt [-r|--recursive] [-o|--obfuscate] [--] <path>
+seal decrypt [-r|--recursive] [--] <path>
+```
+
+#### Scenario: Select the operation
+- **WHEN** the user runs `seal encrypt notes.txt` or `seal decrypt notes.txt`
+- **THEN** seal selects the corresponding operation with both options off
+
+#### Scenario: Use a literal path
+- **WHEN** the user runs `seal encrypt -- -o`
+- **THEN** seal treats `-o` as the path and leaves obfuscation off
+
+#### Scenario: Invalid command or path count
+- **WHEN** the user supplies an unknown command, omits a required path or supplies multiple paths
+- **THEN** seal prints a reason and brief usage to stderr and exits nonzero before dispatch
+
+### Requirement: Operation flags
+seal SHALL accept boolean flags before or after the path. Both commands SHALL accept -r and --recursive. Only encrypt SHALL accept -o and --obfuscate.
+
+#### Scenario: Combine options
+- **WHEN** the user runs `seal encrypt -r docs -o` or `seal encrypt --obfuscate docs --recursive`
+- **THEN** both invocations select encryption of docs with recursion and filename obfuscation enabled
+
+#### Scenario: Recursive decryption
+- **WHEN** the user runs `seal decrypt -r .` or `seal decrypt . --recursive`
+- **THEN** both invocations select recursive decryption of the current directory
+
+#### Scenario: Invalid option for decryption
 - **WHEN** the user passes -o or --obfuscate to decrypt
-- **THEN** seal rejects the flag and explains that decrypt restores the original name automatically
+- **THEN** seal reports a usage error on stderr and explains that decryption restores the original filename automatically
 
-### Requirement: Hidden input
-seal SHALL request a nonempty password without echo only at the first eligible file.
+#### Scenario: Unknown flag
+- **WHEN** either command receives an unknown flag before the option terminator
+- **THEN** seal exits nonzero with a usage error before it accesses the path
 
-#### Scenario: encryption starts
-- **WHEN** encryption starts
-- **THEN** seal requests the password twice and accepts matching nonempty entries of any length
+### Requirement: Command help
+seal SHALL show brief root help with no arguments and full help for -h or --help at the root and each subcommand.
 
-#### Scenario: the entries differ or an entry is empty
-- **WHEN** the entries differ or an entry is empty
-- **THEN** seal exits immediately with an error and leaves all files intact
+#### Scenario: Discover commands
+- **WHEN** the user runs seal without arguments
+- **THEN** seal lists both operations and the help option
 
-#### Scenario: decryption starts
-- **WHEN** decryption starts
-- **THEN** seal requests one password without confirmation
-
-#### Scenario: a password is necessary without a terminal
-- **WHEN** a password is necessary without a terminal
-- **THEN** seal fails before writing
-
-#### Scenario: all files qualify for routine skips
-- **WHEN** all files qualify for routine skips
-- **THEN** seal omits the password prompt
-
-### Requirement: Results
-seal SHALL send prompts, diagnostics and a one-line summary to stderr and reserve stdout for single-file rename results.
-
-#### Scenario: one file qualifies for a routine skip
-- **WHEN** one file qualifies for a routine skip
-- **THEN** seal reports one skip and returns 0
-
-#### Scenario: processing ends
-- **WHEN** processing ends
-- **THEN** seal reports the number encrypted or decrypted, skipped and failed and returns 0 only with zero failures
-
-#### Scenario: a file fails
-- **WHEN** a file fails
-- **THEN** seal prints its path and reason separately and returns a nonzero code
+#### Scenario: Read command help
+- **WHEN** the user requests help
+- **THEN** seal prints usage, applicable flags, examples and a warning about possible data loss during direct writes to stdout and exits 0 without a password

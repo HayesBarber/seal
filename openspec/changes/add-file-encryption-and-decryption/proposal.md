@@ -13,7 +13,7 @@ Users need to protect a file without a separate cleanup step.
 
 ### New Capabilities
 
-- `seal-file-encryption-and-decryption` covers Go module, file format and file operations.
+- `seal-file-encryption-and-decryption` covers the file format, password prompts, file operations and results.
 
 ### Modified Capabilities
 
@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-Go module, file format and file operations. Apply first. Build from source on macOS.
+Apply after add-seal-cli. Connect the existing commands to single-file operations and add terminal input and encryption dependencies.
