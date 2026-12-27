@@ -2,7 +2,7 @@
 
 ## 1. Foundation
 
-- [ ] 1.1 Handle cancellation before writes. Test terminal restoration and zero writes during an interrupted prompt. Commit the verified work and checkbox.
+- [x] 1.1 Handle cancellation before writes. Test terminal restoration and zero writes during an interrupted prompt. Commit the verified work and checkbox.
 
 ## 2. Operation
 

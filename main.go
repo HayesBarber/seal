@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"golang.org/x/term"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,6 +16,7 @@ import (
 )
 
 type request struct {
+	ctx                     context.Context
 	out                     io.Writer
 	operation, path, target string
 	recursive, obfuscate    bool
@@ -23,7 +26,12 @@ type request struct {
 var reported = errors.New("operation failed")
 
 func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
+	return run(context.Background(), args, prompt, out, diagnostics)
+}
+
+func run(ctx context.Context, args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root := newRoot(func(r request) error {
+		r.ctx = ctx
 		info, statErr := os.Lstat(r.path)
 		if statErr == nil && info.IsDir() {
 			if !r.recursive {
@@ -35,6 +43,9 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 		prompt, wipe := oncePrompt(prompt)
 		defer wipe()
 		skip, err := process(r, prompt)
+		if errors.Is(err, context.Canceled) {
+			return reported
+		}
 		changed, skipped, failed := 1, 0, 0
 		if err != nil {
 			fmt.Fprintf(diagnostics, "%s: %v\n", r.path, err)
@@ -53,7 +64,12 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root.SetOut(out)
 	root.SetErr(diagnostics)
 	root.SilenceErrors = true
-	if err := root.Execute(); err != nil {
+	err := root.Execute()
+	if ctx.Err() != nil {
+		fmt.Fprintln(diagnostics, "Interrupted")
+		return 130
+	}
+	if err != nil {
 		if err != reported {
 			fmt.Fprintln(diagnostics, "Error:", err)
 		}
@@ -63,7 +79,10 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 }
 
 func main() {
-	os.Exit(execute(os.Args[1:], terminalPrompt(os.Stdin, os.Stderr), os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := run(ctx, os.Args[1:], passwordPrompt(ctx, os.Stdin, os.Stderr), os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
 func newRoot(dispatch func(request) error) *cobra.Command {
@@ -173,6 +192,9 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	r.input = &input
 	var changed, skipped, failed int
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
+		if r.ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err == nil && entry.IsDir() {
 			return nil
 		}
@@ -184,6 +206,8 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 			spin(false)
 		}
 		switch {
+		case errors.Is(err, context.Canceled):
+			return filepath.SkipAll
 		case err != nil:
 			failed++
 			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
