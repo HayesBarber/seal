@@ -155,3 +155,39 @@ func TestTree(t *testing.T) {
 		}
 	}
 }
+
+func TestMixedTree(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put := func(path string, data []byte) {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("taken", nil)
+	var log bytes.Buffer
+	if execute([]string{"decrypt", "-r", "."}, nil, nil, &log) != 0 || !strings.Contains(log.String(), "1 skipped") {
+		t.Fatal(log.String())
+	}
+	put("broken", []byte("SEAL"))
+	put("big", nil)
+	if err := os.Truncate("big", limit+1); err != nil {
+		t.Fatal(err)
+	}
+	put("valid", []byte("ok"))
+	calls := 0
+	prompt := func(bool) ([]byte, error) { calls++; return []byte("pw"), nil }
+	if execute([]string{"encrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 1 || !strings.Contains(log.String(), "268435457") || !strings.Contains(log.String(), "2 encrypted, 0 skipped, 2 failed") {
+		t.Fatal(log.String())
+	}
+	for path, password := range map[string]string{"another": "other", "conflict": "pw"} {
+		data, err := encodeNamed(nil, []byte(password), "taken")
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(path, data)
+	}
+	log.Reset()
+	if execute([]string{"decrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 2 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "2 decrypted, 1 skipped, 3 failed") {
+		t.Fatal(log.String())
+	}
+}

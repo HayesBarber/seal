@@ -29,6 +29,8 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 			return walk(r, prompt, diagnostics)
 		}
 		r.out = out
+		prompt, wipe := oncePrompt(prompt)
+		defer wipe()
 		skip, err := process(r, prompt)
 		changed, skipped, failed := 1, 0, 0
 		if err != nil {
@@ -110,16 +112,52 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 	return root
 }
 
+func oncePrompt(prompt promptFunc) (promptFunc, func()) {
+	var password []byte
+	var err error
+	var asked bool
+	return func(encrypt bool) ([]byte, error) {
+		if !asked {
+			asked = true
+			password, err = prompt(encrypt)
+		}
+		return password, err
+	}, func() { clear(password) }
+}
+
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
-	return filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
+	prompt, wipe := oncePrompt(prompt)
+	defer wipe()
+	var changed, skipped, failed int
+	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			return nil
 		}
-		r.path = path
-		skip, err := process(r, prompt)
-		if skip == "multiple hard links" {
-			fmt.Fprintf(diagnostics, "%s: %s\n", path, skip)
+		var skip string
+		if err == nil {
+			r.path = path
+			skip, err = process(r, prompt)
 		}
-		return err
+		switch {
+		case err != nil:
+			failed++
+			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
+		case skip != "":
+			skipped++
+			if skip == "multiple hard links" {
+				fmt.Fprintf(diagnostics, "%s: %s\n", path, skip)
+			}
+		default:
+			changed++
+		}
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
+	if failed > 0 {
+		return reported
+	}
+	return nil
 }

@@ -67,7 +67,6 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 		return "already encrypted", nil
 	}
 	password, err := prompt(encrypt)
-	defer clear(password)
 	if err != nil {
 		return "", err
 	}
