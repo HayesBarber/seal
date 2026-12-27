@@ -1,0 +1,58 @@
+# Spec Delta
+
+## Purpose
+
+Process one directory tree with a single password and report the outcome for the entire tree.
+
+## ADDED Requirements
+
+### Requirement: Explicit recursion
+seal SHALL require -r or --recursive on directories for both commands and accept either flag on a single file.
+
+#### Scenario: the path is . without the flag
+- **WHEN** the path is . without the flag
+- **THEN** seal reports a usage error before prompting
+
+#### Scenario: the path is a file with -r
+- **WHEN** the path is a file with -r
+- **THEN** seal uses single-file output without a spinner
+
+#### Scenario: the user selects a directory with --recursive
+- **WHEN** the user selects a directory with --recursive
+- **THEN** seal includes hidden files and subdirectories, including .git, without another confirmation
+
+### Requirement: File selection
+seal SHALL process each initial entry once and apply the single-file skip rules throughout the tree.
+
+#### Scenario: the tree contains links, files already in the requested state and eligible files
+- **WHEN** the tree contains links, files already in the requested state and eligible files
+- **THEN** seal skips symbolic links, files with multiple hard links and files in the requested state, reports each hard-link reason and processes the rest
+
+#### Scenario: every entry qualifies for a routine skip
+- **WHEN** every entry qualifies for a routine skip
+- **THEN** seal reports the skip count without a password and exits 0
+
+### Requirement: Password reuse
+seal SHALL use one password for the tree and request confirmation once only for encryption.
+
+#### Scenario: a password fails for one encrypted file
+- **WHEN** a password fails for one encrypted file
+- **THEN** seal preserves that file, reports its path and tries the next file with the same password
+
+### Requirement: Failure handling
+seal SHALL continue after individual errors and include failures in the final summary.
+
+#### Scenario: a file exceeds the size limit, has detectable damage or has a name conflict
+- **WHEN** a file exceeds the size limit, has detectable damage or has a name conflict
+- **THEN** seal preserves that file, reports its path and reason, includes the size for a size error and returns nonzero after processing the remaining files
+
+### Requirement: Terminal feedback
+seal SHALL show only an unlabeled spinner for directory progress when stderr is a terminal.
+
+#### Scenario: a prompt, diagnostic or summary appears
+- **WHEN** a prompt, diagnostic or summary appears
+- **THEN** seal clears the spinner before the message and omits individual rename results
+
+#### Scenario: stderr goes to a log
+- **WHEN** stderr goes to a log
+- **THEN** the log contains no spinner frames
