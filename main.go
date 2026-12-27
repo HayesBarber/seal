@@ -16,6 +16,7 @@ import (
 )
 
 type request struct {
+	ops                     *operations
 	ctx                     context.Context
 	out                     io.Writer
 	operation, path, target string
@@ -30,7 +31,11 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 }
 
 func run(ctx context.Context, args []string, prompt promptFunc, out, diagnostics io.Writer) int {
+	return (operations{}).execute(ctx, args, prompt, out, diagnostics)
+}
+func (ops operations) execute(ctx context.Context, args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root := newRoot(func(r request) error {
+		r.ops = &ops
 		r.ctx = ctx
 		info, statErr := os.Lstat(r.path)
 		if statErr == nil && info.IsDir() {

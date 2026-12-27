@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -111,5 +113,39 @@ func TestRenameOutput(t *testing.T) {
 	data, e := os.ReadFile(r.path)
 	if err == nil || !strings.Contains(err.Error(), "contents encrypted") || e != nil || !bytes.HasPrefix(data, []byte(magic)) || out.Len() != 0 {
 		t.Fatal(err, e, out.String())
+	}
+}
+
+func TestInterruptedRename(t *testing.T) {
+	for _, step := range []string{"write", "rename"} {
+		t.Run(step, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "plain")
+			if err := os.WriteFile(path, []byte("plain"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ops := operations{}
+			if step == "write" {
+				ops.write = func(f *os.File, b []byte, off int64) (int, error) {
+					n, err := f.WriteAt(b[:1], off)
+					cancel()
+					if err != nil {
+						return n, err
+					}
+					m, err := f.WriteAt(b[1:], off+1)
+					return n + m, err
+				}
+			} else {
+				ops.rename = func(from, to string, flags uint32) error { cancel(); return unix.RenamexNp(from, to, flags) }
+			}
+			var out, log bytes.Buffer
+			code := ops.execute(ctx, []string{"encrypt", "-o", path}, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log)
+			files, err := os.ReadDir(dir)
+			if code != 130 || err != nil || len(files) != 1 || files[0].Name() == "plain" || out.String() != files[0].Name()+"\n" || !strings.Contains(log.String(), "1 encrypted") {
+				t.Fatal(code, out.String(), log.String(), err)
+			}
+		})
 	}
 }

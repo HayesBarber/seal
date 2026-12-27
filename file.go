@@ -14,9 +14,18 @@ import (
 
 type promptFunc func(bool) ([]byte, error)
 
+type operations struct {
+	write  func(*os.File, []byte, int64) (int, error)
+	rename func(string, string, uint32) error
+}
+
 func process(r request, prompt promptFunc) (string, error) {
 
-	return processFile(r, prompt, unix.RenamexNp)
+	rename := unix.RenamexNp
+	if r.ops != nil && r.ops.rename != nil {
+		rename = r.ops.rename
+	}
+	return processFile(r, prompt, rename)
 }
 func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (string, error) {
 	f, err := os.OpenFile(r.path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -126,7 +135,12 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if r.ctx != nil && r.ctx.Err() != nil {
 		return "", r.ctx.Err()
 	}
-	if _, err = f.WriteAt(result, 0); err != nil {
+	write := (*os.File).WriteAt
+	if r.ops != nil && r.ops.write != nil {
+		write = r.ops.write
+	}
+	// Finish the overwrite and rename before checking cancellation again.
+	if _, err = write(f, result, 0); err != nil {
 		return "", err
 	}
 	if err = f.Truncate(int64(len(result))); err != nil {
