@@ -11,5 +11,5 @@
 
 ## 3. Connect the CLI
 
-- [ ] 3.1 Implement hidden password input. Test confirmation, empty input, missing terminals and echo restoration with a pseudo-terminal. Commit the verified work and checkbox.
+- [x] 3.1 Implement hidden password input. Test confirmation, empty input, missing terminals and echo restoration with a pseudo-terminal. Commit the verified work and checkbox.
 - [ ] 3.2 Connect both commands and document single-file usage. Test round trips, delayed prompts, skips, size errors, stream selection and exit codes. Verify that pending features fail before a write. Commit the work and checkbox.
