@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"filippo.io/age"
 	"fmt"
@@ -48,6 +49,9 @@ func originalSize(data []byte) (int, error) {
 }
 
 func encode(data, password []byte) ([]byte, error) {
+	return encodeNamed(data, password, "")
+}
+func encodeNamed(data, password []byte, name string) ([]byte, error) {
 	if len(data) > limit {
 		return nil, fmt.Errorf("size %d exceeds 256 MiB", len(data))
 	}
@@ -62,7 +66,10 @@ func encode(data, password []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = w.Write([]byte{0, 0}); err != nil {
+	if _, err = w.Write(binary.BigEndian.AppendUint16(nil, uint16(len(name)))); err != nil {
+		return nil, err
+	}
+	if _, err = io.WriteString(w, name); err != nil {
 		return nil, err
 	}
 	if _, err = w.Write(data); err != nil {

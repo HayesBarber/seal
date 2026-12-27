@@ -1,19 +1,21 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"io"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
 type promptFunc func(bool) ([]byte, error)
 
 func process(r request, prompt promptFunc) (string, error) {
-	if r.obfuscate {
-		return "", errors.New("filename obfuscation is unavailable")
-	}
+
 	f, err := os.OpenFile(r.path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return "symbolic link", nil
@@ -71,7 +73,15 @@ func process(r request, prompt promptFunc) (string, error) {
 	}
 	transform := decode
 	if encrypt {
-		transform = encode
+		name := ""
+		if r.obfuscate {
+			name = filepath.Base(r.path)
+			r.target, err = randomTarget(filepath.Dir(r.path), rand.Reader)
+			if err != nil {
+				return "", err
+			}
+		}
+		transform = func(data, password []byte) ([]byte, error) { return encodeNamed(data, password, name) }
 	}
 	result, err := transform(data, password)
 	if err != nil {
@@ -91,5 +101,30 @@ func process(r request, prompt promptFunc) (string, error) {
 	if err = f.Truncate(int64(len(result))); err != nil {
 		return "", err
 	}
-	return "", f.Sync()
+	if err = f.Sync(); err != nil {
+		return "", err
+	}
+	if r.target != "" {
+		if err = unix.RenamexNp(r.path, r.target, unix.RENAME_EXCL); err != nil {
+			return "", fmt.Errorf("contents %sed, rename to %s failed: %w", r.operation, r.target, err)
+		}
+	}
+	return "", nil
+}
+
+func randomTarget(dir string, random io.Reader) (string, error) {
+	var raw [16]byte
+	for {
+		if _, err := io.ReadFull(random, raw[:]); err != nil {
+			return "", err
+		}
+		target := filepath.Join(dir, hex.EncodeToString(raw[:]))
+		_, err := os.Lstat(target)
+		if errors.Is(err, os.ErrNotExist) {
+			return target, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }
