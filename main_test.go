@@ -56,7 +56,7 @@ func TestHelp(t *testing.T) {
 				continue
 			}
 			var out, stderr bytes.Buffer
-			cmd := newRoot(unavailable)
+			cmd := newRoot(nil)
 			cmd.SetOut(&out)
 			cmd.SetErr(&stderr)
 			cmd.SetArgs(strings.Fields(op + " " + flag))
@@ -82,21 +82,43 @@ func TestHelp(t *testing.T) {
 	}
 }
 
-func TestUnavailable(t *testing.T) {
-	path := t.TempDir() + "/notes"
-	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
-		t.Fatal(err)
+func TestCommands(t *testing.T) {
+	p := t.TempDir() + "/notes"
+	original := []byte{0, 1, 255}
+	if e := os.WriteFile(p, original, 0600); e != nil {
+		t.Fatal(e)
 	}
-	for _, op := range []string{"encrypt", "decrypt"} {
+	run := func(args string, prompt promptFunc, code int, want string) {
+		t.Helper()
 		var out, stderr bytes.Buffer
-		cmd := newRoot(unavailable)
-		cmd.SetOut(&out)
-		cmd.SetErr(&stderr)
-		cmd.SetArgs([]string{op, path})
-		err := cmd.Execute()
-		data, readErr := os.ReadFile(path)
-		if err == nil || out.Len() != 0 || stderr.String() != "Error: "+op+" is unavailable\n" || readErr != nil || string(data) != "original" {
-			t.Errorf("%s: %v %q %q", op, err, out.String(), stderr.String())
+		got := execute(append(strings.Fields(args), p), prompt, &out, &stderr)
+		if got != code || out.Len() != 0 || !strings.Contains(stderr.String(), want) || (code != 0 && !strings.Contains(stderr.String(), p)) {
+			t.Fatal(got, out.String(), stderr.String())
 		}
 	}
+	checkBytes := func(want []byte) {
+		got, e := os.ReadFile(p)
+		if e != nil || !bytes.Equal(got, want) {
+			t.Fatal(e, "file changed")
+		}
+	}
+	run("decrypt", nil, 0, "1 skipped")
+	run("encrypt -o", nil, 1, "1 failed")
+	checkBytes(original)
+	run("encrypt -r", password, 0, "1 encrypted")
+	cipher, e := os.ReadFile(p)
+	if e != nil || bytes.Equal(cipher, original) {
+		t.Fatal(e)
+	}
+	run("encrypt", nil, 0, "1 skipped")
+	run("decrypt", func(bool) ([]byte, error) { return []byte("bad"), nil }, 1, damaged.Error())
+	checkBytes(cipher)
+	run("decrypt", password, 0, "1 decrypted")
+	checkBytes(original)
+	if e = os.Truncate(p, limit+1); e != nil {
+		t.Fatal(e)
+	}
+	run("encrypt", nil, 1, "268435457")
+	p = t.TempDir()
+	run("encrypt -r", nil, 1, "unavailable")
 }
