@@ -44,3 +44,46 @@ func TestObfuscate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestRestore(t *testing.T) {
+	for _, name := range []string{"notes.txt", "", "..", "../bad"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "manual")
+		data, err := encodeNamed([]byte("hello"), []byte("test"), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		r := request{operation: "decrypt", path: path}
+		target := path
+		if name == "notes.txt" {
+			target = filepath.Join(dir, name)
+			if err = os.Mkdir(target, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = process(r, password); err == nil {
+				t.Fatal("expected conflict")
+			}
+			got, e := os.ReadFile(path)
+			if e != nil || !bytes.Equal(got, data) {
+				t.Fatal("changed ciphertext", e)
+			}
+			if err = os.Remove(target); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err = process(r, password)
+		if strings.HasPrefix(name, "..") {
+			got, e := os.ReadFile(path)
+			if err == nil || e != nil || !bytes.Equal(got, data) {
+				t.Fatal(name, err, e)
+			}
+			continue
+		}
+		got, e := os.ReadFile(target)
+		if err != nil || e != nil || string(got) != "hello" {
+			t.Fatal(name, err, e)
+		}
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+
+	"strings"
 )
 
 const limit = 256 << 20
@@ -82,29 +84,43 @@ func encodeNamed(data, password []byte, name string) ([]byte, error) {
 }
 
 func decode(data, password []byte) ([]byte, error) {
+	result, _, err := decodeNamed(data, password)
+	return result, err
+}
+func decodeNamed(data, password []byte) ([]byte, string, error) {
 	size, err := originalSize(data)
-	if err != nil || size > limit || !bytes.HasPrefix(data, []byte(magic)) {
-		return nil, damaged
+	if err != nil || size > limit+255 || !bytes.HasPrefix(data, []byte(magic)) {
+		return nil, "", damaged
 	}
 	id, err := age.NewScryptIdentity(string(password))
 	if err != nil {
-		return nil, damaged
+		return nil, "", damaged
 	}
 	id.SetMaxWorkFactor(18)
 	r, err := age.Decrypt(bytes.NewReader(data[len(magic):]), id)
 	if err != nil {
-		return nil, damaged
+		return nil, "", damaged
 	}
 	plain := make([]byte, size+2)
 	_, err = io.ReadFull(r, plain)
 	var extra [1]byte
-	if err != nil || plain[0] != 0 || plain[1] != 0 {
+	if err != nil {
 		clear(plain)
-		return nil, damaged
+		return nil, "", damaged
 	}
 	if n, end := r.Read(extra[:]); n != 0 || end != io.EOF {
 		clear(plain)
-		return nil, damaged
+		return nil, "", damaged
 	}
-	return plain[2:], nil
+	length := int(binary.BigEndian.Uint16(plain))
+	if length > 255 || length > size || size-length > limit {
+		clear(plain)
+		return nil, "", damaged
+	}
+	name := string(plain[2 : 2+length])
+	if name != "" && (name == "." || name == ".." || strings.ContainsAny(name, "/\x00")) {
+		clear(plain)
+		return nil, "", damaged
+	}
+	return plain[2+length:], name, nil
 }

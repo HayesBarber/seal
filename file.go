@@ -47,7 +47,7 @@ func process(r request, prompt promptFunc) (string, error) {
 	if !sealed && !encrypt {
 		return "ordinary plaintext", nil
 	}
-	const maxEnvelope = limit + limit/4096 + 512
+	const maxEnvelope = limit + limit/4096 + 768
 	if info.Size() > maxEnvelope || (!sealed && info.Size() > limit) {
 		return "", fmt.Errorf("size %d exceeds the limit", info.Size())
 	}
@@ -60,7 +60,7 @@ func process(r request, prompt promptFunc) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if size > limit {
+	if size > limit+255 {
 		return "", fmt.Errorf("size %d exceeds 256 MiB", size)
 	}
 	if sealed && encrypt {
@@ -71,9 +71,9 @@ func process(r request, prompt promptFunc) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	transform := decode
+	var result []byte
+	var name string
 	if encrypt {
-		name := ""
 		if r.obfuscate {
 			name = filepath.Base(r.path)
 			r.target, err = randomTarget(filepath.Dir(r.path), rand.Reader)
@@ -81,11 +81,24 @@ func process(r request, prompt promptFunc) (string, error) {
 				return "", err
 			}
 		}
-		transform = func(data, password []byte) ([]byte, error) { return encodeNamed(data, password, name) }
+		result, err = encodeNamed(data, password, name)
+	} else {
+		result, name, err = decodeNamed(data, password)
+		if err == nil && name != "" && name != filepath.Base(r.path) {
+			r.target = filepath.Join(filepath.Dir(r.path), name)
+		}
 	}
-	result, err := transform(data, password)
 	if err != nil {
 		return "", err
+	}
+	if r.target != "" {
+		if _, err = os.Lstat(r.target); err == nil {
+			clear(result)
+			return "", fmt.Errorf("%s already exists", r.target)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			clear(result)
+			return "", err
+		}
 	}
 	defer clear(result)
 	current, err := f.Stat()
