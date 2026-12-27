@@ -7,7 +7,7 @@
 ## 2. Operation
 
 - [x] 2.1 Implement authenticated encoding and decoding. Test empty and binary data, wrong passwords, malformed headers and altered payloads. Commit the verified work and checkbox.
-- [ ] 2.2 Implement selection and direct writes. Test links, state skips, file identity and both sides of the size limit. Record peak memory and document overwrite risks. Commit the verified work and checkbox.
+- [x] 2.2 Implement selection and direct writes. Test links, state skips, file identity and both sides of the size limit. Record peak memory and document overwrite risks. Commit the verified work and checkbox.
 
 ## 3. Connect the CLI
 
