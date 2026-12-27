@@ -2,7 +2,7 @@
 
 ## 1. Initialize the project
 
-- [ ] 1.1 Create the Go module, root main package and Cobra root command. Document the macOS prerequisites and source build. Run go mod verify and go build -o seal . and check ./seal --help. Commit the verified work and checkbox.
+- [x] 1.1 Create the Go module, root main package and Cobra root command. Document the macOS prerequisites and source build. Run go mod verify and go build -o seal . and check ./seal --help. Commit the verified work and checkbox.
 
 ## 2. Define the command interface
 
