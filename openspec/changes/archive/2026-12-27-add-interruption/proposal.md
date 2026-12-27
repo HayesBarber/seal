@@ -6,7 +6,7 @@ An immediate exit can interrupt an overwrite.
 
 ## What Changes
 
-- Handle Ctrl+C at file operation boundaries.
+- Handle Ctrl+C at file operation boundaries after password entry.
 - Report partial results.
 
 ## Capabilities

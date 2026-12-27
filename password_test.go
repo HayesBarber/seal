@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"github.com/creack/pty"
 	"golang.org/x/term"
 	"io"
@@ -59,5 +60,22 @@ func TestPassword(t *testing.T) {
 		if ok != (entries[len(entries)-1] == "pw") || !reflect.DeepEqual(before, after) {
 			t.Fatal(entries, ok)
 		}
+	}
+}
+
+func TestCancelBeforeWrite(t *testing.T) {
+	path := t.TempDir() + "/plain"
+	if err := os.WriteFile(path, []byte("plain"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	code := (operations{}).execute(ctx, []string{"encrypt", path}, func(bool) ([]byte, error) {
+		cancel()
+		return []byte("pw"), nil
+	}, io.Discard, io.Discard)
+	data, err := os.ReadFile(path)
+	if code != 130 || err != nil || string(data) != "plain" {
+		t.Fatal(code, err, string(data))
 	}
 }

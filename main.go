@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"golang.org/x/term"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,6 +16,8 @@ import (
 )
 
 type request struct {
+	ops                     *operations
+	interrupt               *context.Context
 	out                     io.Writer
 	operation, path, target string
 	recursive, obfuscate    bool
@@ -23,7 +27,27 @@ type request struct {
 var reported = errors.New("operation failed")
 
 func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
+	return (operations{}).execute(context.Background(), args, prompt, out, diagnostics)
+}
+
+func (ops operations) execute(ctx context.Context, args []string, prompt promptFunc, out, diagnostics io.Writer) int {
+	var stop context.CancelFunc
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	readPassword := prompt
+	prompt = func(encrypt bool) ([]byte, error) {
+		password, err := readPassword(encrypt)
+		if err == nil {
+			ctx, stop = signal.NotifyContext(ctx, os.Interrupt)
+		}
+		return password, err
+	}
 	root := newRoot(func(r request) error {
+		r.ops = &ops
+		r.interrupt = &ctx
 		info, statErr := os.Lstat(r.path)
 		if statErr == nil && info.IsDir() {
 			if !r.recursive {
@@ -35,6 +59,9 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 		prompt, wipe := oncePrompt(prompt)
 		defer wipe()
 		skip, err := process(r, prompt)
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
 		changed, skipped, failed := 1, 0, 0
 		if err != nil {
 			fmt.Fprintf(diagnostics, "%s: %v\n", r.path, err)
@@ -42,6 +69,9 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 		} else if skip != "" {
 			fmt.Fprintf(diagnostics, "%s: %s\n", r.path, skip)
 			changed, skipped = 0, 1
+		}
+		if r.interruption() != nil {
+			fmt.Fprint(diagnostics, "Interrupted. ")
 		}
 		fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
 		if err != nil {
@@ -53,7 +83,14 @@ func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root.SetOut(out)
 	root.SetErr(diagnostics)
 	root.SilenceErrors = true
-	if err := root.Execute(); err != nil {
+	err := root.Execute()
+	if ctx.Err() != nil {
+		if errors.Is(err, context.Canceled) {
+			fmt.Fprintln(diagnostics, "Interrupted")
+		}
+		return 130
+	}
+	if err != nil {
 		if err != reported {
 			fmt.Fprintln(diagnostics, "Error:", err)
 		}
@@ -68,7 +105,7 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "WARNING: An interruption during a direct write can cause data loss."
+	const warning = "Ctrl+C lets the current write and rename finish. A forced exit can cause data loss."
 	root.Long = "Encrypt or decrypt files up to 256 MiB each.\n\n" + warning
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
@@ -173,6 +210,9 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	r.input = &input
 	var changed, skipped, failed int
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
+		if r.interruption() != nil {
+			return filepath.SkipAll
+		}
 		if err == nil && entry.IsDir() {
 			return nil
 		}
@@ -184,6 +224,8 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 			spin(false)
 		}
 		switch {
+		case errors.Is(err, context.Canceled):
+			return filepath.SkipAll
 		case err != nil:
 			failed++
 			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
@@ -199,6 +241,9 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	})
 	if err != nil {
 		return err
+	}
+	if r.interruption() != nil {
+		fmt.Fprint(diagnostics, "Interrupted. ")
 	}
 	fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
 	if failed > 0 {

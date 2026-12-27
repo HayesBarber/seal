@@ -14,9 +14,18 @@ import (
 
 type promptFunc func(bool) ([]byte, error)
 
+type operations struct {
+	write  func(*os.File, []byte, int64) (int, error)
+	rename func(string, string, uint32) error
+}
+
 func process(r request, prompt promptFunc) (string, error) {
 
-	return processFile(r, prompt, unix.RenamexNp)
+	rename := unix.RenamexNp
+	if r.ops != nil && r.ops.rename != nil {
+		rename = r.ops.rename
+	}
+	return processFile(r, prompt, rename)
 }
 func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (string, error) {
 	f, err := os.OpenFile(r.path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -76,9 +85,15 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if sealed && encrypt {
 		return "already encrypted", nil
 	}
+	if ctxErr := r.interruption(); ctxErr != nil {
+		return "", ctxErr
+	}
 	password, err := prompt(encrypt)
 	if err != nil {
 		return "", err
+	}
+	if ctxErr := r.interruption(); ctxErr != nil {
+		return "", ctxErr
 	}
 	var result []byte
 	var name string
@@ -117,7 +132,15 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if current.Size() != info.Size() || current.Sys().(*syscall.Stat_t).Nlink != 1 || !current.ModTime().Equal(info.ModTime()) {
 		return "", errors.New("file changed during processing")
 	}
-	if _, err = f.WriteAt(result, 0); err != nil {
+	if ctxErr := r.interruption(); ctxErr != nil {
+		return "", ctxErr
+	}
+	write := (*os.File).WriteAt
+	if r.ops != nil && r.ops.write != nil {
+		write = r.ops.write
+	}
+	// Finish the overwrite and rename before checking cancellation again.
+	if _, err = write(f, result, 0); err != nil {
 		return "", err
 	}
 	if err = f.Truncate(int64(len(result))); err != nil {
@@ -152,4 +175,11 @@ func randomTarget(dir string, random io.Reader) (string, error) {
 			return "", err
 		}
 	}
+}
+
+func (r request) interruption() error {
+	if r.interrupt == nil {
+		return nil
+	}
+	return (*r.interrupt).Err()
 }
