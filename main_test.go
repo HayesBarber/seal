@@ -119,5 +119,39 @@ func TestCommands(t *testing.T) {
 	}
 	run("encrypt", nil, 1, "268435457")
 	p = t.TempDir()
-	run("encrypt -r", nil, 1, "unavailable")
+	run("encrypt", nil, 1, "requires -r")
+}
+
+func TestTree(t *testing.T) {
+	t.Chdir(t.TempDir())
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Mkdir(".git", 0700))
+	must(os.WriteFile(".git/.hidden", []byte("notes"), 0600))
+	must(os.Symlink(".git", "link"))
+	must(os.WriteFile("a", nil, 0600))
+	must(os.Link("a", "b"))
+	for _, op := range []string{"encrypt", "decrypt"} {
+		var out, log bytes.Buffer
+		if execute([]string{op, "."}, nil, &out, &log) != 1 || !strings.Contains(log.String(), "Usage") {
+			t.Fatal(log.String())
+		}
+		args := []string{op, "--recursive", "."}
+		if op == "encrypt" {
+			args = append(args, "-o")
+		}
+		log.Reset()
+		if execute(args, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log) != 0 || out.Len() != 0 || strings.Count(log.String(), "multiple hard links") != 2 {
+			t.Fatal(log.String())
+		}
+		entries, err := os.ReadDir(".git")
+		must(err)
+		if len(entries) != 1 || (entries[0].Name() == ".hidden") != (op == "decrypt") {
+			t.Fatal(entries)
+		}
+	}
 }

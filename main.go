@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -20,6 +21,13 @@ var reported = errors.New("operation failed")
 
 func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root := newRoot(func(r request) error {
+		info, statErr := os.Lstat(r.path)
+		if statErr == nil && info.IsDir() {
+			if !r.recursive {
+				return fmt.Errorf("%s: directory requires -r or --recursive\nUsage: seal %s -r <path>", r.path, r.operation)
+			}
+			return walk(r, prompt, diagnostics)
+		}
 		r.out = out
 		skip, err := process(r, prompt)
 		changed, skipped, failed := 1, 0, 0
@@ -83,7 +91,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return dispatch(r)
 			},
 		}
-		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process directories recursively (unavailable)")
+		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process directories recursively")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
 		} else {
@@ -100,4 +108,18 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 		root.AddCommand(cmd)
 	}
 	return root
+}
+
+func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
+	return filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		r.path = path
+		skip, err := process(r, prompt)
+		if skip == "multiple hard links" {
+			fmt.Fprintf(diagnostics, "%s: %s\n", path, skip)
+		}
+		return err
+	})
 }

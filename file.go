@@ -23,9 +23,6 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if errors.Is(err, syscall.ELOOP) {
 		return "symbolic link", nil
 	}
-	if errors.Is(err, syscall.EISDIR) && r.recursive {
-		return "", errors.New("recursive processing is unavailable")
-	}
 	if err != nil {
 		return "", err
 	}

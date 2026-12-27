@@ -2,7 +2,7 @@
 
 ## 1. Foundation
 
-- [ ] 1.1 Implement directory selection and serial traversal. Test dot, hidden entries, links and renamed files in a disposable tree. Commit the verified work and checkbox.
+- [x] 1.1 Implement directory selection and serial traversal. Test dot, hidden entries, links and renamed files in a disposable tree. Commit the verified work and checkbox.
 
 ## 2. Operation
 
