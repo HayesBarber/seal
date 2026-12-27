@@ -16,12 +16,12 @@ import (
 )
 
 type request struct {
-	ops                     *operations
-	interrupt               *context.Context
-	out                     io.Writer
-	operation, path, target string
-	recursive, obfuscate    bool
-	input                   *[]byte
+	ops                              *operations
+	interrupt                        *context.Context
+	out                              io.Writer
+	operation, path, target          string
+	recursive, obfuscate, noProgress bool
+	input                            *[]byte
 }
 
 var reported = errors.New("operation failed")
@@ -134,6 +134,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 			},
 		}
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
+		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
 		} else {
@@ -166,9 +167,9 @@ func oncePrompt(prompt promptFunc) (promptFunc, func()) {
 }
 
 // Stop waits for the last frame to clear before any other terminal output.
-func spinner(out io.Writer) func(bool) {
+func spinner(out io.Writer, disabled bool) func(bool) {
 	file, ok := out.(*os.File)
-	if !ok || !term.IsTerminal(int(file.Fd())) {
+	if disabled || !ok || !term.IsTerminal(int(file.Fd())) {
 		return func(bool) {}
 	}
 	var stop, done chan struct{}
@@ -197,7 +198,7 @@ func spinner(out io.Writer) func(bool) {
 }
 
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
-	spin := spinner(diagnostics)
+	spin := spinner(diagnostics, r.noProgress)
 	read := prompt
 	prompt, wipe := oncePrompt(func(encrypt bool) ([]byte, error) {
 		spin(false)

@@ -17,13 +17,13 @@ The project SHALL provide a Go module and a root executable package that builds 
 seal SHALL accept exactly one path per operation with the following syntax.
 
 ```text
-seal encrypt [-r|--recursive] [-o|--obfuscate] [--] <path>
-seal decrypt [-r|--recursive] [--] <path>
+seal encrypt [-r|--recursive] [-o|--obfuscate] [--no-progress] [--] <path>
+seal decrypt [-r|--recursive] [--no-progress] [--] <path>
 ```
 
 #### Scenario: Select the operation
 - **WHEN** the user runs `seal encrypt notes.txt` or `seal decrypt notes.txt`
-- **THEN** seal selects the corresponding operation with both options off
+- **THEN** seal selects the corresponding operation with all options off
 
 #### Scenario: Use a literal path
 - **WHEN** the user runs `seal encrypt -- -o`
@@ -34,7 +34,7 @@ seal decrypt [-r|--recursive] [--] <path>
 - **THEN** seal prints a reason and brief usage to stderr and exits nonzero before dispatch
 
 ### Requirement: Operation flags
-seal SHALL accept boolean flags before or after the path. Both commands SHALL accept -r and --recursive. Only encrypt SHALL accept -o and --obfuscate.
+seal SHALL accept boolean flags before or after the path. Both commands SHALL accept -r, --recursive and --no-progress. Only encrypt SHALL accept -o and --obfuscate.
 
 #### Scenario: Combine options
 - **WHEN** the user runs `seal encrypt -r docs -o` or `seal encrypt --obfuscate docs --recursive`
@@ -52,6 +52,14 @@ seal SHALL accept boolean flags before or after the path. Both commands SHALL ac
 - **WHEN** either command receives an unknown flag before the option terminator
 - **THEN** seal exits nonzero with a usage error before it accesses the path
 
+#### Scenario: Select the flag on either side of the path
+- **WHEN** a user runs `seal encrypt --no-progress -r docs` or `seal decrypt -r docs --no-progress`
+- **THEN** seal selects the requested operation and disables the spinner
+
+#### Scenario: Select a single file
+- **WHEN** a user supplies --no-progress for a single file
+- **THEN** seal accepts the flag and keeps the usual single-file output
+
 ### Requirement: Command help
 seal SHALL show brief root help with no arguments and full help for -h or --help at the root and each subcommand.
 
@@ -62,3 +70,7 @@ seal SHALL show brief root help with no arguments and full help for -h or --help
 #### Scenario: Read command help
 - **WHEN** the user requests help
 - **THEN** seal prints usage, applicable flags, examples and a warning about possible data loss during direct writes to stdout and exits 0 without a password
+
+#### Scenario: Find the spinner option
+- **WHEN** a user requests help for encrypt or decrypt
+- **THEN** the help explains that --no-progress hides the directory spinner

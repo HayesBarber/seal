@@ -153,6 +153,12 @@ func TestInterruptedRename(t *testing.T) {
 }
 
 func TestInterruptedTree(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		testInterruptedTree(t, disabled)
+	}
+}
+
+func testInterruptedTree(t *testing.T, disabled bool) {
 	for _, fail := range []bool{false, true} {
 		dir := t.TempDir()
 		for _, name := range []string{"a", "b", "c", "d"} {
@@ -185,7 +191,11 @@ func TestInterruptedTree(t *testing.T) {
 				return unix.RenamexNp(from, to, flags)
 			},
 		}
-		code := ops.execute(ctx, []string{"encrypt", "-ro", dir}, func(bool) ([]byte, error) { return []byte("pw"), nil }, io.Discard, slave)
+		args := []string{"encrypt", "-ro", dir}
+		if disabled {
+			args = append(args, "--no-progress")
+		}
+		code := ops.execute(ctx, args, func(bool) ([]byte, error) { return []byte("pw"), nil }, io.Discard, slave)
 		slave.Close()
 		data := <-output
 		log := string(data)
@@ -196,8 +206,55 @@ func TestInterruptedTree(t *testing.T) {
 				t.Fatal(log)
 			}
 		}
-		if code != 130 || writes != 2 || !strings.Contains(log, "\r \r") || !strings.Contains(log, summary) || strings.Contains(log[strings.Index(log, summary):], "\r|") {
+		if strings.Contains(log, "\r \r") != !disabled || strings.Contains(log, "\r|") != !disabled {
+			t.Fatalf("disabled=%t: %q", disabled, log)
+		}
+		if code != 130 || writes != 2 || !strings.Contains(log, summary) || strings.Contains(log[strings.Index(log, summary):], "\r|") {
 			t.Fatal(code, writes, log)
+		}
+	}
+}
+
+func TestDirectoryProgress(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("plain"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, disabled := range []bool{false, true} {
+		for _, op := range []string{"encrypt", "decrypt"} {
+			master, slave, err := pty.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer master.Close()
+			output := make(chan []byte, 1)
+			go func() {
+				data, _ := io.ReadAll(master)
+				output <- data
+			}()
+			args := []string{op, "-r", dir}
+			if disabled {
+				args = append(args, "--no-progress")
+			}
+			prompt := func(bool) ([]byte, error) {
+				io.WriteString(slave, "Password:\n")
+				return []byte("pw"), nil
+			}
+			var out bytes.Buffer
+			code := execute(args, prompt, &out, slave)
+			slave.Close()
+			log := string(<-output)
+			if code != 0 || out.Len() != 0 || strings.Count(log, "Password:") != 1 ||
+				!strings.Contains(log, "1 "+op+"ed, 0 skipped, 0 failed") {
+				t.Fatalf("%s: %d %q", op, code, log)
+			}
+			if disabled {
+				if strings.Contains(strings.ReplaceAll(log, "\r\n", "\n"), "\r") {
+					t.Fatalf("unexpected spinner output: %q", log)
+				}
+			} else if !strings.Contains(log, "\r|") || !strings.Contains(log, "\r \r") {
+				t.Fatalf("missing spinner output: %q", log)
+			}
 		}
 	}
 }
