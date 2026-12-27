@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"golang.org/x/term"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -15,6 +17,7 @@ type request struct {
 	out                     io.Writer
 	operation, path, target string
 	recursive, obfuscate    bool
+	input                   *[]byte
 }
 
 var reported = errors.New("operation failed")
@@ -66,7 +69,7 @@ func main() {
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
 	const warning = "WARNING: An interruption during a direct write can cause data loss."
-	root.Long = "Encrypt or decrypt one regular file up to 256 MiB.\n\n" + warning
+	root.Long = "Encrypt or decrypt files up to 256 MiB each.\n\n" + warning
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.Println("Usage: seal encrypt|decrypt [flags] <path>\nUse --help for instructions.")
@@ -93,7 +96,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return dispatch(r)
 			},
 		}
-		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process directories recursively")
+		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
 		} else {
@@ -105,7 +108,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return fmt.Errorf("%w\nUsage: seal decrypt [-r] [--] <path>", err)
 			})
 		}
-		cmd.Long = cmd.Short + "\n\n" + warning
+		cmd.Long = cmd.Short + " or a directory with -r. This includes hidden directories such as .git.\n\n" + warning
 		cmd.Example = "  seal " + operation + " notes.txt\n  seal " + operation + " -- -notes.txt"
 		root.AddCommand(cmd)
 	}
@@ -125,9 +128,49 @@ func oncePrompt(prompt promptFunc) (promptFunc, func()) {
 	}, func() { clear(password) }
 }
 
+// Stop waits for the last frame to clear before any other terminal output.
+func spinner(out io.Writer) func(bool) {
+	file, ok := out.(*os.File)
+	if !ok || !term.IsTerminal(int(file.Fd())) {
+		return func(bool) {}
+	}
+	var stop, done chan struct{}
+	return func(start bool) {
+		if !start {
+			close(stop)
+			<-done
+			return
+		}
+		stop, done = make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(100 * time.Millisecond)
+			defer ticker.Stop()
+			for i := 0; ; i++ {
+				fmt.Fprintf(out, "\r%c", "|/-\\"[i%4])
+				select {
+				case <-stop:
+					fmt.Fprint(out, "\r \r")
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+}
+
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
-	prompt, wipe := oncePrompt(prompt)
+	spin := spinner(diagnostics)
+	read := prompt
+	prompt, wipe := oncePrompt(func(encrypt bool) ([]byte, error) {
+		spin(false)
+		password, err := read(encrypt)
+		spin(true)
+		return password, err
+	})
 	defer wipe()
+	var input []byte
+	r.input = &input
 	var changed, skipped, failed int
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
 		if err == nil && entry.IsDir() {
@@ -136,7 +179,9 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 		var skip string
 		if err == nil {
 			r.path = path
+			spin(true)
 			skip, err = process(r, prompt)
+			spin(false)
 		}
 		switch {
 		case err != nil:
