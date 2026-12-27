@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -36,6 +37,18 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				r.path = args[0]
 				return dispatch(r)
 			},
+		}
+		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process directories recursively (unavailable)")
+		if operation == "encrypt" {
+			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide filenames (unavailable)")
+		} else {
+			cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+				message := err.Error()
+				if strings.HasPrefix(message, "unknown shorthand flag: \x27o\x27") || message == "unknown flag: --obfuscate" {
+					return fmt.Errorf("%w. Decryption restores the original filename automatically.", err)
+				}
+				return err
+			})
 		}
 		root.AddCommand(cmd)
 	}
