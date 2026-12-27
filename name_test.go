@@ -87,3 +87,29 @@ func TestRestore(t *testing.T) {
 		}
 	}
 }
+func TestRenameOutput(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	if execute([]string{"encrypt", path, "-o"}, password, &out, &diag) != 0 || out.Len() != 33 {
+		t.Fatal(out.String(), diag.String())
+	}
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(filepath.Join(dir, strings.TrimSuffix(out.String(), "\n")), moved); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if execute([]string{"decrypt", moved}, password, &out, &diag) != 0 || out.String() != "file\n" {
+		t.Fatal(out.String(), diag.String())
+	}
+	out.Reset()
+	r := request{operation: "encrypt", path: filepath.Join(filepath.Dir(moved), "file"), obfuscate: true, out: &out}
+	_, err := processFile(r, password, func(from, to string, flags uint32) error { return os.ErrExist })
+	data, e := os.ReadFile(r.path)
+	if err == nil || !strings.Contains(err.Error(), "contents encrypted") || e != nil || !bytes.HasPrefix(data, []byte(magic)) || out.Len() != 0 {
+		t.Fatal(err, e, out.String())
+	}
+}

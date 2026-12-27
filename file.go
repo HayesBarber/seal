@@ -16,6 +16,9 @@ type promptFunc func(bool) ([]byte, error)
 
 func process(r request, prompt promptFunc) (string, error) {
 
+	return processFile(r, prompt, unix.RenamexNp)
+}
+func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (string, error) {
 	f, err := os.OpenFile(r.path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return "symbolic link", nil
@@ -118,11 +121,14 @@ func process(r request, prompt promptFunc) (string, error) {
 		return "", err
 	}
 	if r.target != "" {
-		if err = unix.RenamexNp(r.path, r.target, unix.RENAME_EXCL); err != nil {
+		if err = rename(r.path, r.target, unix.RENAME_EXCL); err != nil {
 			return "", fmt.Errorf("contents %sed, rename to %s failed: %w", r.operation, r.target, err)
 		}
+		if r.out != nil {
+			_, err = fmt.Fprintln(r.out, filepath.Base(r.target))
+		}
 	}
-	return "", nil
+	return "", err
 }
 
 func randomTarget(dir string, random io.Reader) (string, error) {

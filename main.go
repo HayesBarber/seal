@@ -11,6 +11,7 @@ import (
 )
 
 type request struct {
+	out                     io.Writer
 	operation, path, target string
 	recursive, obfuscate    bool
 }
@@ -19,6 +20,7 @@ var reported = errors.New("operation failed")
 
 func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root := newRoot(func(r request) error {
+		r.out = out
 		skip, err := process(r, prompt)
 		changed, skipped, failed := 1, 0, 0
 		if err != nil {

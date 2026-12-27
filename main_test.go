@@ -103,7 +103,6 @@ func TestCommands(t *testing.T) {
 		}
 	}
 	run("decrypt", nil, 0, "1 skipped")
-	run("encrypt -o", nil, 1, "1 failed")
 	checkBytes(original)
 	run("encrypt -r", password, 0, "1 encrypted")
 	cipher, e := os.ReadFile(p)

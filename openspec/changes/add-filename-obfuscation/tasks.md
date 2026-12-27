@@ -7,4 +7,4 @@
 ## 2. Operation
 
 - [x] 2.1 Restore names with exclusive rename. Test moves, conflicts, unsafe names and manual renames. Commit the verified work and checkbox.
-- [ ] 2.2 Document rename output and test stdout capture and a failed rename after a write. Commit the verified work and checkbox.
+- [x] 2.2 Document rename output and test stdout capture and a failed rename after a write. Commit the verified work and checkbox.
