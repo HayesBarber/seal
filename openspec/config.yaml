@@ -1,0 +1,55 @@
+schema: spec-driven
+
+context: |
+  Use the ASD-STE100 technical writing standard.
+
+rules:
+  tasks:
+    - Plan small, reviewable commits.
+    - End each implementation task with verification and a commit.
+    - Include the task checkbox update in its commit.
+
+operations:
+  apply:
+    guidance:
+      - Reuse the feature branch for this change. If the change has no feature branch, create one before the first implementation commit.
+      - Commit only files that belong to the change. Preserve unrelated user edits.
+      - Report each commit hash, its purpose, and its checks. Continue unless the user requests review pauses.
+  archive:
+    guidance:
+      - Keep the archive and any main spec updates on the change branch so they can be reviewed in the same PR.
+
+lifecycle:
+  actions:
+    prepare-planning-branch:
+      title: Prepare the planning branch
+      instructions: |
+        Before creating the OpenSpec change, create or reuse the change/<name> branch. Use the OpenSpec change name for <name>.
+        After the planning artifacts are written and validated, commit them together and report the commit hash.
+        After each round of review feedback, commit the planning edits on the same branch and report the new commit hash.
+    open-draft-pr:
+      title: Create or update the draft PR
+      instructions: |
+        After implementation and required checks pass, commit any remaining planning files and check results that belong to this change.
+        Push the feature branch and create a draft PR, or update its existing PR.
+        Describe the resulting behavior and validation. Link the issue when one exists.
+        Include the change's planning files in the PR. Report the PR URL and commit hashes.
+        Stop before merging.
+    publish-archive:
+      title: Commit the archive and mark the PR ready
+      instructions: |
+        Commit the archive move and any main spec updates that belong to this change.
+        If this branch has no open PR, report the archive commit and that PR creation remains.
+        If this branch has an open PR, push the archive commit and update the PR description to reflect the final change.
+        Mark that open PR ready for review if it is a draft. Leave an already ready PR ready.
+        Stop before merging.
+  triggers:
+    - on: change.create.before
+      action: prepare-planning-branch
+      mode: auto
+    - on: change.apply.completed
+      action: open-draft-pr
+      mode: auto
+    - on: change.archive.completed
+      action: publish-archive
+      mode: auto
