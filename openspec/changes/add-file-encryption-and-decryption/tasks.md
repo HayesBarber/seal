@@ -2,7 +2,7 @@
 
 ## 1. Foundation
 
-- [ ] 1.1 Add the encryption dependency and document the versioned format. Verify dependency resolution with go mod verify. Commit the verified work and checkbox.
+- [x] 1.1 Add the encryption dependency and document the versioned format. Verify dependency resolution with go mod verify. Commit the verified work and checkbox.
 
 ## 2. Operation
 
