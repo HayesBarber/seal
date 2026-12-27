@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -147,5 +149,55 @@ func TestInterruptedRename(t *testing.T) {
 				t.Fatal(code, out.String(), log.String(), err)
 			}
 		})
+	}
+}
+
+func TestInterruptedTree(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		dir := t.TempDir()
+		for _, name := range []string{"a", "b", "c", "d"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("plain"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		master, slave, err := pty.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer master.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		output := make(chan []byte, 1)
+		go func() { data, _ := io.ReadAll(master); output <- data }()
+		writes := 0
+		ops := operations{
+			write: func(f *os.File, b []byte, off int64) (int, error) {
+				writes++
+				if writes == 2 {
+					cancel()
+				}
+				return f.WriteAt(b, off)
+			},
+			rename: func(from, to string, flags uint32) error {
+				if fail && writes == 2 {
+					return os.ErrExist
+				}
+				return unix.RenamexNp(from, to, flags)
+			},
+		}
+		code := ops.execute(ctx, []string{"encrypt", "-ro", dir}, func(bool) ([]byte, error) { return []byte("pw"), nil }, io.Discard, slave)
+		slave.Close()
+		data := <-output
+		log := string(data)
+		summary := "Interrupted. 2 encrypted, 0 skipped, 0 failed"
+		if fail {
+			summary = "Interrupted. 1 encrypted, 0 skipped, 1 failed"
+			if !strings.Contains(log, filepath.Join(dir, "b")+": contents encrypted, rename") {
+				t.Fatal(log)
+			}
+		}
+		if code != 130 || writes != 2 || !strings.Contains(log, "\r \r") || !strings.Contains(log, summary) || strings.Contains(log[strings.Index(log, summary):], "\r|") {
+			t.Fatal(code, writes, log)
+		}
 	}
 }
