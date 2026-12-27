@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"filippo.io/age"
 	"fmt"
 	"io"
 	"regexp"
+
+	"strings"
 )
 
 const limit = 256 << 20
@@ -48,6 +51,9 @@ func originalSize(data []byte) (int, error) {
 }
 
 func encode(data, password []byte) ([]byte, error) {
+	return encodeNamed(data, password, "")
+}
+func encodeNamed(data, password []byte, name string) ([]byte, error) {
 	if len(data) > limit {
 		return nil, fmt.Errorf("size %d exceeds 256 MiB", len(data))
 	}
@@ -62,7 +68,10 @@ func encode(data, password []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = w.Write([]byte{0, 0}); err != nil {
+	if _, err = w.Write(binary.BigEndian.AppendUint16(nil, uint16(len(name)))); err != nil {
+		return nil, err
+	}
+	if _, err = io.WriteString(w, name); err != nil {
 		return nil, err
 	}
 	if _, err = w.Write(data); err != nil {
@@ -75,29 +84,43 @@ func encode(data, password []byte) ([]byte, error) {
 }
 
 func decode(data, password []byte) ([]byte, error) {
+	result, _, err := decodeNamed(data, password)
+	return result, err
+}
+func decodeNamed(data, password []byte) ([]byte, string, error) {
 	size, err := originalSize(data)
-	if err != nil || size > limit || !bytes.HasPrefix(data, []byte(magic)) {
-		return nil, damaged
+	if err != nil || size > limit+255 || !bytes.HasPrefix(data, []byte(magic)) {
+		return nil, "", damaged
 	}
 	id, err := age.NewScryptIdentity(string(password))
 	if err != nil {
-		return nil, damaged
+		return nil, "", damaged
 	}
 	id.SetMaxWorkFactor(18)
 	r, err := age.Decrypt(bytes.NewReader(data[len(magic):]), id)
 	if err != nil {
-		return nil, damaged
+		return nil, "", damaged
 	}
 	plain := make([]byte, size+2)
 	_, err = io.ReadFull(r, plain)
 	var extra [1]byte
-	if err != nil || plain[0] != 0 || plain[1] != 0 {
+	if err != nil {
 		clear(plain)
-		return nil, damaged
+		return nil, "", damaged
 	}
 	if n, end := r.Read(extra[:]); n != 0 || end != io.EOF {
 		clear(plain)
-		return nil, damaged
+		return nil, "", damaged
 	}
-	return plain[2:], nil
+	length := int(binary.BigEndian.Uint16(plain))
+	if length > 255 || length > size || size-length > limit {
+		clear(plain)
+		return nil, "", damaged
+	}
+	name := string(plain[2 : 2+length])
+	if name != "" && (name == "." || name == ".." || strings.ContainsAny(name, "/\x00")) {
+		clear(plain)
+		return nil, "", damaged
+	}
+	return plain[2+length:], name, nil
 }

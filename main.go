@@ -11,14 +11,16 @@ import (
 )
 
 type request struct {
-	operation, path      string
-	recursive, obfuscate bool
+	out                     io.Writer
+	operation, path, target string
+	recursive, obfuscate    bool
 }
 
 var reported = errors.New("operation failed")
 
 func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
 	root := newRoot(func(r request) error {
+		r.out = out
 		skip, err := process(r, prompt)
 		changed, skipped, failed := 1, 0, 0
 		if err != nil {
@@ -83,7 +85,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 		}
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process directories recursively (unavailable)")
 		if operation == "encrypt" {
-			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide filenames (unavailable)")
+			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
 		} else {
 			cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 				message := err.Error()
