@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -13,20 +15,46 @@ type request struct {
 	recursive, obfuscate bool
 }
 
-func unavailable(r request) error {
-	return fmt.Errorf("%s is unavailable", r.operation)
+var reported = errors.New("operation failed")
+
+func execute(args []string, prompt promptFunc, out, diagnostics io.Writer) int {
+	root := newRoot(func(r request) error {
+		skip, err := process(r, prompt)
+		changed, skipped, failed := 1, 0, 0
+		if err != nil {
+			fmt.Fprintf(diagnostics, "%s: %v\n", r.path, err)
+			changed, failed = 0, 1
+		} else if skip != "" {
+			fmt.Fprintf(diagnostics, "%s: %s\n", r.path, skip)
+			changed, skipped = 0, 1
+		}
+		fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
+		if err != nil {
+			return reported
+		}
+		return nil
+	})
+	root.SetArgs(args)
+	root.SetOut(out)
+	root.SetErr(diagnostics)
+	root.SilenceErrors = true
+	if err := root.Execute(); err != nil {
+		if err != reported {
+			fmt.Fprintln(diagnostics, "Error:", err)
+		}
+		return 1
+	}
+	return 0
 }
 
 func main() {
-	if err := newRoot(unavailable).Execute(); err != nil {
-		os.Exit(1)
-	}
+	os.Exit(execute(os.Args[1:], terminalPrompt(os.Stdin, os.Stderr), os.Stdout, os.Stderr))
 }
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
 	const warning = "WARNING: An interruption during a direct write can cause data loss."
-	root.Long = "Encryption and decryption are unavailable.\n\n" + warning
+	root.Long = "Encrypt or decrypt one regular file up to 256 MiB.\n\n" + warning
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.Println("Usage: seal encrypt|decrypt [flags] <path>\nUse --help for instructions.")
@@ -41,7 +69,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 		r := request{operation: operation}
 		cmd := &cobra.Command{
 			Use:   operation + " [--] <path>",
-			Short: operation + " a file (unavailable)",
+			Short: operation + " a file",
 			Args: func(c *cobra.Command, args []string) error {
 				if err := cobra.ExactArgs(1)(c, args); err != nil {
 					return fmt.Errorf("%w\nUsage: %s", err, c.UseLine())
@@ -66,7 +94,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 			})
 		}
 		cmd.Long = cmd.Short + "\n\n" + warning
-		cmd.Example = "  seal " + operation + " notes.txt\n  seal " + operation + " -r docs"
+		cmd.Example = "  seal " + operation + " notes.txt\n  seal " + operation + " -- -notes.txt"
 		root.AddCommand(cmd)
 	}
 	return root
