@@ -19,9 +19,9 @@ type request struct {
 	ops                              *operations
 	interrupt                        *context.Context
 	out                              io.Writer
-	operation, path, target          string
+	operation, path                  string
 	recursive, obfuscate, noProgress bool
-	input                            *[]byte
+	record                           *[]result
 }
 
 var reported = errors.New("operation failed")
@@ -207,8 +207,7 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 		return password, err
 	})
 	defer wipe()
-	var input []byte
-	r.input = &input
+
 	var changed, skipped, failed int
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
 		if r.interruption() != nil {

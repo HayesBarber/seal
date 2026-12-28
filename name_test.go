@@ -37,7 +37,7 @@ func TestObfuscate(t *testing.T) {
 		t.Fatal(skip, err)
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(entries[0].Name()) {
+	if err != nil || len(entries) != 2 || !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(entries[0].Name()) {
 		t.Fatal(entries, err)
 	}
 	r.path = filepath.Join(dir, entries[0].Name())
@@ -60,7 +60,7 @@ func TestRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := request{operation: "decrypt", path: path}
-		target := path
+		target := path + ".decrypted"
 		if name == "notes.txt" {
 			target = filepath.Join(dir, name)
 			if err = os.Mkdir(target, 0700); err != nil {
@@ -111,9 +111,9 @@ func TestRenameOutput(t *testing.T) {
 	}
 	out.Reset()
 	r := request{operation: "encrypt", path: filepath.Join(filepath.Dir(moved), "file"), obfuscate: true, out: &out}
-	_, err := processFile(r, password, func(from, to string, flags uint32) error { return os.ErrExist })
+	_, err := processFile(r, password, func(from, to string, flags uint32) error { return os.ErrPermission })
 	data, e := os.ReadFile(r.path)
-	if err == nil || !strings.Contains(err.Error(), "contents encrypted") || e != nil || !bytes.HasPrefix(data, []byte(magic)) || out.Len() != 0 {
+	if err == nil || !strings.Contains(err.Error(), "publish") || e != nil || len(data) != 0 || out.Len() != 0 {
 		t.Fatal(err, e, out.String())
 	}
 }

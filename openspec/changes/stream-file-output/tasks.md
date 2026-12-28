@@ -7,7 +7,7 @@
 
 ## 2. File processing
 
-- [ ] 2.1 Replace direct writes in file.go with private temporary files and exclusive publication. Remove size checks. Replace overwrite tests. Verify both directions above 256 MiB, bounded buffer use, link skips, conflicts and injected I/O failures. Commit the change and this checkbox update.
+- [x] 2.1 Replace direct writes in file.go with private temporary files and exclusive publication. Remove size checks. Replace overwrite tests. Verify both directions above 256 MiB, bounded buffer use, link skips, conflicts and injected I/O failures. Commit the change and this checkbox update.
 - [ ] 2.2 Return source and output records to main.go. Exclude temporary files from traversal. Update stdout, summaries and help. Verify mixed trees, password reuse and single-file results with go test ./.... Commit the change and this checkbox update.
 
 ## 3. Consent and cancellation

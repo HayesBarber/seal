@@ -1,8 +1,8 @@
 package main
 
 import (
+	"io"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -24,39 +24,72 @@ func TestSelection(t *testing.T) {
 		}
 	}
 }
-func TestLimit(t *testing.T) {
-	p := t.TempDir() + "/file"
-	f, e := os.Create(p)
-	if e != nil {
-		t.Fatal(e)
+func TestLarge(t *testing.T) {
+	path := t.TempDir() + "/big"
+	const size = 256<<20 + 1
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, size); err != nil {
+		t.Fatal(err)
+	}
+	ops := operations{write: func(f *os.File, b []byte, off int64) (int, error) {
+		if len(b) > chunk+512 {
+			t.Fatal(len(b))
+		}
+		return f.WriteAt(b, off)
+	}}
+	r := request{path: path, operation: "encrypt", ops: &ops}
+	if _, err := process(r, password); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".original"); err != nil {
+		t.Fatal(err)
+	}
+	r.path += ".seal"
+	r.operation = "decrypt"
+	if _, err := process(r, password); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer f.Close()
-	before, _ := f.Stat()
-	r := request{operation: "encrypt", path: p}
-	if e = f.Truncate(limit + 1); e != nil {
-		t.Fatal(e)
+	buf := make([]byte, chunk)
+	var total int64
+	for {
+		n, err := f.Read(buf)
+		total += int64(n)
+		for _, v := range buf[:n] {
+			if v != 0 {
+				t.Fatal("wrong byte")
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, e = process(r, nil); e == nil || !strings.Contains(e.Error(), "268435457") {
-		t.Fatal(e)
+	if total != size {
+		t.Fatal(total)
 	}
-	if e = f.Truncate(limit); e != nil {
-		t.Fatal(e)
+}
+
+func TestWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/a"
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	if _, e = process(r, password); e != nil {
-		t.Fatal(e)
+	ops := operations{write: func(*os.File, []byte, int64) (int, error) { return 0, io.ErrShortWrite }}
+	if _, err := process(request{operation: "encrypt", path: path, ops: &ops}, password); err == nil {
+		t.Fatal("expected failure")
 	}
-	if skip, e := process(r, nil); skip == "" || e != nil {
-		t.Fatal(skip, e)
-	}
-	r.operation = "decrypt"
-	if _, e = process(r, password); e != nil {
-		t.Fatal(e)
-	}
-	after, e := os.Stat(p)
-	if e != nil || !os.SameFile(before, after) || after.Size() != limit {
-		t.Fatal(after, e)
-	}
-	if skip, e := process(r, nil); skip == "" || e != nil {
-		t.Fatal(skip, e)
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "a" {
+		t.Fatal(entries, err)
 	}
 }
