@@ -42,3 +42,16 @@ Stop dispatch on cancellation. Check cancellation before each publication attemp
 - Go can retain memory after a transfer. Document --jobs 1 for limited memory.
 - Completion order can vary. Use barriers in cancellation tests and check totals independently of diagnostic order.
 - Shared test hooks can race. Protect concurrent hooks and run the race detector.
+
+## CLI verification
+
+The test Mac ran each command three times per limit. Each pair used a new copy of the same 48 OpenSpec files from main. The test supplied a disposable password through a terminal and used -ry --no-progress. Timing included startup, prompts, publication and deletion. All 24 commands reported 48 successes, 48 deletions, zero skips and zero failures. Each recovered tree matched all original paths and bytes.
+
+| Jobs | Median encryption (s) | Median decryption (s) | Peak RSS for encryption (MiB) | Peak RSS for decryption (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 22.462 | 22.305 | 777 | 522 |
+| 2 | 11.971 | 11.581 | 1035 | 1290 |
+| 4 | 5.983 | 6.057 | 2316 | 2316 |
+| 8 | 5.968 | 4.533 | 4111 | 4369 |
+
+Peak RSS is the highest resident memory measurement across three runs for each command and limit. Four jobs met the approximate six-second target for both operations. Eight jobs gave variable encryption times from 4.426 to 7.018 seconds. Keep four as the default for both commands.

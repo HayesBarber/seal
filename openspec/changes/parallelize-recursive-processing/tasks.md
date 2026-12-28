@@ -13,4 +13,4 @@
 ## 3. Verify recovery and performance
 
 - [x] 3.1 Test individual recovery after parallel encryption and concurrent decryption of existing files. Cover obfuscated names and mixed failures. Run go test -race ./... and commit with this checkbox checked.
-- [ ] 3.2 Run both CLI operations three times per limit on disposable copies of the same 48 files. Compare 1, 2, 4 and 8 workers. Verify contents and totals. Record median times and peak memory in design.md. Investigate any large deviation from the six-second encryption target. Commit the results with this checkbox checked.
+- [x] 3.2 Run both CLI operations three times per limit on disposable copies of the same 48 files. Compare 1, 2, 4 and 8 workers. Verify contents and totals. Record median times and peak memory in design.md. Investigate any large deviation from the six-second encryption target. Commit the results with this checkbox checked.
