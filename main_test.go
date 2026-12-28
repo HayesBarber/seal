@@ -37,6 +37,9 @@ func TestPaths(t *testing.T) {
 
 func TestFlags(t *testing.T) {
 	for _, op := range []string{"encrypt", "decrypt"} {
+		for _, args := range []string{" -y a", " a -y", " --yes a", " a --yes"} {
+			check(t, op+args, &request{operation: op, path: "a", yes: true}, "")
+		}
 		for _, args := range []string{" --no-progress -r .", " . -r --no-progress"} {
 			check(t, op+args, &request{operation: op, path: ".", recursive: true, noProgress: true}, "")
 		}
@@ -107,8 +110,8 @@ func TestCommands(t *testing.T) {
 	}
 	run("decrypt --no-progress", nil, 0, "1 skipped")
 	checkBytes(original)
-	run("encrypt -r", password, 0, "1 encrypted")
-	if err := os.Remove(p); err != nil {
+	run("encrypt -ry", password, 0, "1 encrypted")
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	p += ".seal"
@@ -119,7 +122,7 @@ func TestCommands(t *testing.T) {
 	run("encrypt", nil, 0, "1 skipped")
 	run("decrypt", func(bool) ([]byte, error) { return []byte("bad"), nil }, 1, damaged.Error())
 	checkBytes(cipher)
-	run("decrypt", password, 0, "1 decrypted")
+	run("decrypt --yes", password, 0, "1 decrypted")
 	p = strings.TrimSuffix(p, ".seal")
 	checkBytes(original)
 	p = t.TempDir()

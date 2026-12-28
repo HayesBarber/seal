@@ -17,12 +17,12 @@ import (
 )
 
 type request struct {
-	ops                              *operations
-	interrupt                        *context.Context
-	out                              io.Writer
-	operation, path                  string
-	recursive, obfuscate, noProgress bool
-	record                           *[]result
+	ops                                   *operations
+	interrupt                             *context.Context
+	out                                   io.Writer
+	operation, path                       string
+	recursive, obfuscate, noProgress, yes bool
+	record                                *[]result
 }
 
 var reported = errors.New("operation failed")
@@ -73,11 +73,13 @@ func (ops operations) execute(ctx context.Context, args []string, prompt promptF
 			fmt.Fprintf(diagnostics, "%s: %s\n", r.path, skip)
 			changed, skipped = 0, 1
 		}
+		deleted, issues := r.cleanup(diagnostics)
+		failed += issues
 		if r.interruption() != nil {
 			fmt.Fprint(diagnostics, "Interrupted. ")
 		}
-		fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
-		if err != nil {
+		fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed, %d deleted\n", changed, r.operation, skipped, failed, deleted)
+		if failed > 0 {
 			return reported
 		}
 		return nil
@@ -108,7 +110,7 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "Seal writes a separate file and keeps the source. Encryption adds .seal unless you hide the name. Decryption restores a stored name, removes one .seal suffix or adds .decrypted. Ctrl+C stops processing."
+	const warning = "Seal writes a separate file and asks once whether to delete successful sources. Press Enter to keep them. Use -y or --yes to delete them automatically. Encryption adds .seal unless you hide the name. Decryption restores a stored name, removes one .seal suffix or adds .decrypted. Ctrl+C stops processing."
 	root.Long = "Encrypt or decrypt files.\n\n" + warning
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt.seal"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
@@ -136,6 +138,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return dispatch(r)
 			},
 		}
+		cmd.Flags().BoolVarP(&r.yes, "yes", "y", false, "Delete successful sources after processing without confirmation")
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
 		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
@@ -247,10 +250,12 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	if err != nil {
 		return err
 	}
+	deleted, issues := r.cleanup(diagnostics)
+	failed += issues
 	if r.interruption() != nil {
 		fmt.Fprint(diagnostics, "Interrupted. ")
 	}
-	fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
+	fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed, %d deleted\n", changed, r.operation, skipped, failed, deleted)
 	if failed > 0 {
 		return reported
 	}

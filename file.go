@@ -16,6 +16,8 @@ import (
 type promptFunc func(bool) ([]byte, error)
 
 type operations struct {
+	input  io.Reader
+	remove func(string) error
 	write  func(*os.File, []byte, int64) (int, error)
 	rename func(string, string, uint32) error
 }
