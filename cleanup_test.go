@@ -90,3 +90,39 @@ func TestDeletionFailure(t *testing.T) {
 		t.Fatal(n, bad, calls)
 	}
 }
+
+type cancelInput struct{ cancel context.CancelFunc }
+
+func (c cancelInput) Read([]byte) (int, error) { c.cancel(); return 0, io.EOF }
+
+func TestCancelCleanup(t *testing.T) {
+	for _, flag := range []string{"", "-y", "--yes"} {
+		dir := t.TempDir()
+		for _, file := range []string{"a", "b"} {
+			if err := os.WriteFile(dir+"/"+file, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		ops := operations{input: cancelInput{cancel}, remove: func(path string) error {
+			err := os.Remove(path)
+			cancel()
+			return err
+		}}
+		args := []string{"encrypt", "-r", dir}
+		want := "0 deleted"
+		if flag != "" {
+			args = append(args, flag)
+			want = "1 deleted"
+		}
+		var log strings.Builder
+		code := ops.execute(ctx, args, password, io.Discard, &log)
+		cancel()
+		if code != 130 || !strings.Contains(log.String(), "Interrupted. 2 encrypted") || !strings.Contains(log.String(), want) {
+			t.Fatal(code, log.String())
+		}
+		if _, err := os.Stat(dir + "/b"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

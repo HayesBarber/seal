@@ -13,4 +13,4 @@
 ## 3. Consent and cancellation
 
 - [x] 3.1 Add the terminal prompt and both aliases (-y, --yes) to both commands. Test each alias before and after the path. Verify consent, refusal, EOF, changed files, removal failures and 98 successes with two conflicts in each direction. Run go test ./... and commit with this checkbox update.
-- [ ] 3.2 Check cancellation during transfers, prompts and deletion. Verify temporary file removal, partial totals, spinner cleanup and exit 130 with each alias and without automatic consent. Run go test -race ./... on macOS and commit with this checkbox update.
+- [x] 3.2 Check cancellation during transfers, prompts and deletion. Verify temporary file removal, partial totals, spinner cleanup and exit 130 with each alias and without automatic consent. Run go test -race ./... on macOS and commit with this checkbox update.

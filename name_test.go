@@ -202,6 +202,11 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		}
 		args := []string{"encrypt", "-ro", dir}
 		if disabled {
+			args = append(args, "--yes")
+		} else {
+			args = append(args, "-y")
+		}
+		if disabled {
 			args = append(args, "--no-progress")
 		}
 		code := ops.execute(ctx, args, func(bool) ([]byte, error) { return []byte("pw"), nil }, io.Discard, slave)
