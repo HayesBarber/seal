@@ -2,7 +2,7 @@
 
 ## 1. File format
 
-- [ ] 1.1 Add bounded header inspection and streaming age readers and writers in codec.go. Verify legacy fixtures, empty files, chunk boundaries and late corruption with Go tests. Commit the codec and this checkbox update.
+- [x] 1.1 Add bounded header inspection and streaming age readers and writers in codec.go. Verify legacy fixtures, empty files, chunk boundaries and late corruption with Go tests. Commit the codec and this checkbox update.
 - [ ] 1.2 Add destination selection for suffixes, legacy inputs and verified stored names. Test repeated suffixes, unsafe names and random collisions. Commit the naming rules and this checkbox update.
 
 ## 2. File processing

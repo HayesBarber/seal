@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"filippo.io/age"
-	"fmt"
+
 	"io"
 	"regexp"
 
@@ -24,8 +24,13 @@ var envelope = regexp.MustCompile(`^age-encryption.org/v1
 `)
 
 func originalSize(data []byte) (int, error) {
+	n, err := inspect(data, int64(len(data)))
+	return int(n), err
+}
+
+func inspect(data []byte, total int64) (int64, error) {
 	if !bytes.HasPrefix(data, []byte("SEAL")) {
-		return len(data), nil
+		return total, nil
 	}
 	if !bytes.HasPrefix(data, []byte(magic)) {
 		return 0, damaged
@@ -39,88 +44,104 @@ func originalSize(data []byte) (int, error) {
 	if err != nil || !bytes.Equal(header, body[:match[1]]) {
 		return 0, damaged
 	}
-	payload := len(body) - len(header) - 16 // Exclude the age nonce.
+	payload := total - int64(len(magic)+len(header)) - 16 // Exclude the age nonce.
 	if payload < 18 {
 		return 0, damaged
 	}
-	tags := (payload + chunk + 16 - 1) / (chunk + 16)
+	tags := 1 + (payload-1)/(chunk+16)
 	if payload-(tags-1)*(chunk+16) <= 16 {
 		return 0, damaged
 	}
 	return payload - tags*16 - 2, nil
 }
 
-func encode(data, password []byte) ([]byte, error) {
-	return encodeNamed(data, password, "")
-}
-func encodeNamed(data, password []byte, name string) ([]byte, error) {
-	if len(data) > limit {
-		return nil, fmt.Errorf("size %d exceeds 256 MiB", len(data))
-	}
+func encryptStream(out io.Writer, src io.Reader, password []byte, name string) error {
 	recipient, err := age.NewScryptRecipient(string(password))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	recipient.SetWorkFactor(18)
-	out := bytes.NewBuffer(make([]byte, 0, len(data)+len(data)/4096+512))
-	out.WriteString(magic)
+	if _, err = io.WriteString(out, magic); err != nil {
+		return err
+	}
 	w, err := age.Encrypt(out, recipient)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, err = w.Write(binary.BigEndian.AppendUint16(nil, uint16(len(name)))); err != nil {
-		return nil, err
+		return err
 	}
 	if _, err = io.WriteString(w, name); err != nil {
-		return nil, err
+		return err
 	}
-	if _, err = w.Write(data); err != nil {
-		return nil, err
+	if _, err = io.Copy(w, src); err != nil {
+		return err
 	}
 	if err = w.Close(); err != nil {
-		return nil, err
+		return err
 	}
-	return out.Bytes(), nil
+	return nil
 }
 
-func decode(data, password []byte) ([]byte, error) {
-	result, _, err := decodeNamed(data, password)
-	return result, err
-}
-func decodeNamed(data, password []byte) ([]byte, string, error) {
-	size, err := originalSize(data)
-	if err != nil || size > limit+255 || !bytes.HasPrefix(data, []byte(magic)) {
-		return nil, "", damaged
+func decryptStream(out io.Writer, src io.Reader, password []byte) (string, error) {
+	var prefix [len(magic)]byte
+	if _, err := io.ReadFull(src, prefix[:]); err != nil || string(prefix[:]) != magic {
+		return "", damaged
 	}
 	id, err := age.NewScryptIdentity(string(password))
 	if err != nil {
-		return nil, "", damaged
+		return "", damaged
 	}
 	id.SetMaxWorkFactor(18)
-	r, err := age.Decrypt(bytes.NewReader(data[len(magic):]), id)
+	r, err := age.Decrypt(src, id)
 	if err != nil {
-		return nil, "", damaged
+		return "", damaged
 	}
-	plain := make([]byte, size+2)
-	_, err = io.ReadFull(r, plain)
-	var extra [1]byte
+	var length uint16
+	if binary.Read(r, binary.BigEndian, &length) != nil || length > 255 {
+		return "", damaged
+	}
+	field := make([]byte, length)
+	if _, err = io.ReadFull(r, field); err != nil {
+		return "", damaged
+	}
+	name := string(field)
+	if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return "", damaged
+	}
+	buf := make([]byte, chunk)
+	defer clear(buf)
+	for {
+		n, end := r.Read(buf)
+		if n > 0 {
+			if _, err = out.Write(buf[:n]); err != nil {
+				return "", err
+			}
+		}
+		if end == io.EOF {
+			return name, nil
+		}
+		if end != nil {
+			return "", damaged
+		}
+	}
+}
+
+func encode(data, password []byte) ([]byte, error) { return encodeNamed(data, password, "") }
+func encodeNamed(data, password []byte, name string) ([]byte, error) {
+	var out bytes.Buffer
+	err := encryptStream(&out, bytes.NewReader(data), password, name)
+	return out.Bytes(), err
+}
+func decode(data, password []byte) ([]byte, error) {
+	b, _, err := decodeNamed(data, password)
+	return b, err
+}
+func decodeNamed(data, password []byte) ([]byte, string, error) {
+	var out bytes.Buffer
+	name, err := decryptStream(&out, bytes.NewReader(data), password)
 	if err != nil {
-		clear(plain)
-		return nil, "", damaged
+		return nil, "", err
 	}
-	if n, end := r.Read(extra[:]); n != 0 || end != io.EOF {
-		clear(plain)
-		return nil, "", damaged
-	}
-	length := int(binary.BigEndian.Uint16(plain))
-	if length > 255 || length > size || size-length > limit {
-		clear(plain)
-		return nil, "", damaged
-	}
-	name := string(plain[2 : 2+length])
-	if name != "" && (name == "." || name == ".." || strings.ContainsAny(name, "/\x00")) {
-		clear(plain)
-		return nil, "", damaged
-	}
-	return plain[2+length:], name, nil
+	return out.Bytes(), name, nil
 }
