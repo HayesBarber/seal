@@ -2,7 +2,7 @@
 
 ## 1. Prepare file operations
 
-- [ ] 1.1 Separate input selection from transfer. Test skips, password confirmation, prompt failure and descriptor cleanup. Run go test ./... and commit with this checkbox checked.
+- [x] 1.1 Separate input selection from transfer. Test skips, password confirmation, prompt failure and descriptor cleanup. Run go test ./... and commit with this checkbox checked.
 - [ ] 1.2 Give each transfer private result storage. Centralize diagnostics, spinner control and cleanup records. Verify partial failures and deletion checks with go test ./... and commit with this checkbox checked.
 
 ## 2. Process directory entries concurrently

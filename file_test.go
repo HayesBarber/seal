@@ -93,3 +93,28 @@ func TestWriteFailure(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
+
+func TestPreparedInputCleanup(t *testing.T) {
+	path := t.TempDir() + "/file"
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := request{operation: "encrypt", path: path}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, skip, err := selectInput(request{operation: "decrypt"}, f); err != nil || skip == "" {
+		t.Fatal(skip, err)
+	}
+	_, err = process(r, func(confirm bool) ([]byte, error) {
+		if !confirm {
+			t.Fatal("missing confirmation")
+		}
+		return nil, os.ErrPermission
+	})
+	if err != os.ErrPermission {
+		t.Fatal(err)
+	}
+}
