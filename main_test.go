@@ -69,7 +69,7 @@ func TestHelp(t *testing.T) {
 			err := cmd.Execute()
 			expected := []string{"Usage:", "--help"}
 			if flag != "" {
-				expected = append(expected, "Examples:", "separate file")
+				expected = append(expected, "Examples:")
 			}
 			if op == "" {
 				expected = append(expected, "encrypt", "decrypt")

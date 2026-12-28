@@ -110,8 +110,7 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "Seal writes a separate file. Press Enter to keep the source.\nUse -y or --yes to delete sources after successful processing."
-	root.Long = "Encrypt or decrypt files.\n\n" + warning
+	root.Long = "Encrypt or decrypt files."
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt.seal"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.Println("Usage: seal encrypt|decrypt [flags] <path>\nUse --help for instructions.")
@@ -152,7 +151,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return fmt.Errorf("%w\nUsage: seal decrypt [-r] [--] <path>", err)
 			})
 		}
-		cmd.Long = cmd.Short + " or a directory with -r. This includes hidden directories such as .git.\n\n" + warning
+		cmd.Long = cmd.Short + " or a directory with -r. This includes hidden directories such as .git."
 		cmd.Example = "  seal " + operation + " notes.txt\n  seal " + operation + " -- -notes.txt"
 		root.AddCommand(cmd)
 	}
