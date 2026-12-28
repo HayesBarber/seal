@@ -258,3 +258,19 @@ func TestDirectoryProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestDestination(t *testing.T) {
+	for _, v := range []struct{ op, path, name, want string }{
+		{"encrypt", "a.seal", "", "a.seal.seal"},
+		{"decrypt", "a.seal.seal", "", "a.seal"},
+		{"decrypt", "old", "", "old.decrypted"},
+		{"decrypt", "dir/a.seal", "b", "dir/b"},
+		{"decrypt", "dir/a", "../b", ""},
+		{"decrypt", "dir/a", "..", ""},
+	} {
+		got, err := destination(v.path, v.op, v.name)
+		if got != v.want || (err != nil) != (v.want == "") {
+			t.Fatal(v, got, err)
+		}
+	}
+}

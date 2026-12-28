@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -182,4 +183,20 @@ func (r request) interruption() error {
 		return nil
 	}
 	return (*r.interrupt).Err()
+}
+
+func destination(path, operation, name string) (string, error) {
+	if operation == "encrypt" {
+		return path + ".seal", nil
+	}
+	if name != "" {
+		if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+			return "", damaged
+		}
+		return filepath.Join(filepath.Dir(path), name), nil
+	}
+	if strings.HasSuffix(path, ".seal") {
+		return strings.TrimSuffix(path, ".seal"), nil
+	}
+	return path + ".decrypted", nil
 }
