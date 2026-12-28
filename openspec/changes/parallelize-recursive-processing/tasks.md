@@ -8,7 +8,7 @@
 ## 2. Process directory entries concurrently
 
 - [x] 2.1 Add bounded dispatch and result collection for both commands. Stop dispatch on cancellation and join all workers before cleanup. Adapt interruption tests with controlled publication barriers. Verify overlap, exclusive publication, totals and temporary file removal with go test -race ./... and commit with this checkbox checked.
-- [ ] 2.2 Connect --jobs to both commands and set the default to four. Update help and test invalid values, single files and limits of one and four. Run go test -race ./... and commit with this checkbox checked.
+- [x] 2.2 Connect --jobs to both commands and set the default to four. Update help and test invalid values, single files and limits of one and four. Run go test -race ./... and commit with this checkbox checked.
 
 ## 3. Verify recovery and performance
 

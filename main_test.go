@@ -74,7 +74,7 @@ func TestHelp(t *testing.T) {
 			if op == "" {
 				expected = append(expected, "encrypt", "decrypt")
 			} else {
-				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner")
+				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner", "--jobs", "512 MiB", "default")
 			}
 			if err != nil || stderr.Len() != 0 || strings.Contains(out.String(), "--obfuscate") != (op == "encrypt") {
 				t.Fatalf("%v %q %q", err, out.String(), stderr.String())
@@ -214,5 +214,15 @@ func TestMixedTree(t *testing.T) {
 	log.Reset()
 	if execute([]string{"decrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 2 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "1 decrypted, 1 skipped, 4 failed") {
 		t.Fatal(log.String())
+	}
+}
+
+func TestJobs(t *testing.T) {
+	for _, op := range []string{"encrypt", "decrypt"} {
+		for _, v := range []string{"", "0", "-1", "bad", "999999999999999999999999"} {
+			check(t, op+" -r . --jobs "+v, nil, "jobs")
+		}
+		check(t, op+" --jobs 1 file", &request{operation: op, path: "file", jobs: 1}, "")
+		check(t, op+" -r . --jobs 04", &request{operation: op, path: ".", recursive: true, jobs: 4}, "")
 	}
 }

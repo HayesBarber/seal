@@ -104,14 +104,12 @@ func TestCancelCleanup(t *testing.T) {
 			}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		var deleted string
 		ops := operations{input: cancelInput{cancel}, remove: func(path string) error {
-			deleted = path
 			err := os.Remove(path)
 			cancel()
 			return err
 		}}
-		args := []string{"encrypt", "-r", dir}
+		args := []string{"encrypt", "-r", dir, "--jobs", "1"}
 		want := "0 deleted"
 		if flag != "" {
 			args = append(args, flag)
@@ -125,7 +123,7 @@ func TestCancelCleanup(t *testing.T) {
 		}
 		for _, name := range []string{"a", "b"} {
 			path := dir + "/" + name
-			if _, err := os.Stat(path); path != deleted && err != nil {
+			if _, err := os.Stat(path); path == dir+"/b" && err != nil {
 				t.Fatal(err)
 			}
 		}

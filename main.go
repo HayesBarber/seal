@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ type request struct {
 	recursive, obfuscate, noProgress, yes bool
 	record                                *[]result
 }
+
+const defaultJobs = 4
 
 var reported = errors.New("operation failed")
 
@@ -124,6 +127,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 	for _, operation := range []string{"encrypt", "decrypt"} {
 		r := request{operation: operation}
+		var jobs string
 		cmd := &cobra.Command{
 			Use:   operation + " [--] <path>",
 			Short: operation + " a file",
@@ -134,12 +138,20 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return nil
 			},
 			RunE: func(cmd *cobra.Command, args []string) error {
+				if cmd.Flags().Changed("jobs") {
+					n, err := strconv.ParseInt(jobs, 10, 0)
+					if err != nil || n < 1 || strings.HasPrefix(jobs, "+") {
+						return fmt.Errorf("--jobs requires a positive decimal integer\nUsage: %s", cmd.UseLine())
+					}
+					r.jobs = int(n)
+				}
 				r.path = args[0]
 				return dispatch(r)
 			},
 		}
 		cmd.Flags().BoolVarP(&r.yes, "yes", "y", false, "Delete successful sources after processing without confirmation")
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
+		cmd.Flags().StringVar(&jobs, "jobs", strconv.Itoa(defaultJobs), "Maximum concurrent transfers per tree. Allow about 512 MiB per job. Use 1 for sequential processing.")
 		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
@@ -225,7 +237,7 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	active := 0
 	limit := r.jobs
 	if limit == 0 {
-		limit = 4
+		limit = defaultJobs
 	}
 	var changed, skipped, failed int
 	report := func(path, skip string, err error, records []result) {
