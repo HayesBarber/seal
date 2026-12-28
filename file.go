@@ -9,26 +9,47 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
 type promptFunc func(bool) ([]byte, error)
 
 type operations struct {
+	input  io.Reader
+	remove func(string) error
 	write  func(*os.File, []byte, int64) (int, error)
 	rename func(string, string, uint32) error
 }
 
-func process(r request, prompt promptFunc) (string, error) {
+type snapshot struct {
+	path string
+	info os.FileInfo
+}
 
+func (s snapshot) check() error {
+	current, err := os.Lstat(s.path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(current, s.info) || current.Size() != s.info.Size() || !current.ModTime().Equal(s.info.ModTime()) || current.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return fmt.Errorf("%s changed during processing", s.path)
+	}
+	return nil
+}
+
+type result struct{ source, output snapshot }
+
+func process(r request, prompt promptFunc) (string, error) {
 	rename := unix.RenamexNp
 	if r.ops != nil && r.ops.rename != nil {
 		rename = r.ops.rename
 	}
 	return processFile(r, prompt, rename)
 }
-func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (string, error) {
-	f, err := os.OpenFile(r.path, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+
+func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (skip string, err error) {
+	f, err := os.OpenFile(r.path, syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return "symbolic link", nil
 	}
@@ -56,108 +77,133 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if !sealed && !encrypt {
 		return "ordinary plaintext", nil
 	}
-	const maxEnvelope = limit + limit/4096 + 768
-	if info.Size() > maxEnvelope || (!sealed && info.Size() > limit) {
-		return "", fmt.Errorf("size %d exceeds the limit", info.Size())
-	}
-	var data []byte
-	if r.input != nil {
-		data = *r.input
-	}
-	if cap(data) < int(info.Size()) {
-		data = make([]byte, int(info.Size()))
-		if r.input != nil {
-			*r.input = data
+	if sealed {
+		var header [512]byte
+		n, e := f.ReadAt(header[:], 0)
+		if e != nil && e != io.EOF {
+			return "", e
+		}
+		if _, e = inspect(header[:n], info.Size()); e != nil {
+			return "", e
+		}
+		if encrypt {
+			return "already encrypted", nil
 		}
 	}
-	data = data[:info.Size()]
-	defer clear(data)
-	if _, err = io.ReadFull(f, data); err != nil {
+	if err = r.interruption(); err != nil {
 		return "", err
-	}
-	size, err := originalSize(data)
-	if err != nil {
-		return "", err
-	}
-	if size > limit+255 {
-		return "", fmt.Errorf("size %d exceeds 256 MiB", size)
-	}
-	if sealed && encrypt {
-		return "already encrypted", nil
-	}
-	if ctxErr := r.interruption(); ctxErr != nil {
-		return "", ctxErr
 	}
 	password, err := prompt(encrypt)
 	if err != nil {
 		return "", err
 	}
-	if ctxErr := r.interruption(); ctxErr != nil {
-		return "", ctxErr
+	if err = r.interruption(); err != nil {
+		return "", err
 	}
-	var result []byte
+	dir := filepath.Dir(r.path)
+	var raw [16]byte
+	rand.Read(raw[:])
+	tmp := filepath.Join(dir, ".seal-tmp-"+hex.EncodeToString(raw[:]))
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return "", err
+	}
+	closed, published := false, false
+	defer func() {
+		if !closed {
+			err = errors.Join(err, out.Close())
+		}
+		if !published {
+			err = errors.Join(err, os.Remove(tmp))
+		}
+	}()
+	writer := &transferWriter{file: out, request: r}
 	var name string
 	if encrypt {
 		if r.obfuscate {
 			name = filepath.Base(r.path)
-			r.target, err = randomTarget(filepath.Dir(r.path), rand.Reader)
+		}
+		err = encryptStream(writer, io.LimitReader(f, info.Size()), password, name)
+	} else {
+		name, err = decryptStream(writer, f, password)
+	}
+	if err != nil {
+		return "", err
+	}
+	source := snapshot{r.path, info}
+	if err = source.check(); err != nil {
+		return "", err
+	}
+	if err = out.Sync(); err != nil {
+		return "", err
+	}
+	output, err := out.Stat()
+	if err != nil {
+		return "", err
+	}
+	closed = true
+	if err = out.Close(); err != nil {
+		return "", err
+	}
+	target, err := destination(r.path, r.operation, name)
+	if err != nil {
+		return "", err
+	}
+	for {
+		if r.obfuscate {
+			target, err = randomTarget(dir, rand.Reader)
 			if err != nil {
 				return "", err
 			}
 		}
-		result, err = encodeNamed(data, password, name)
-	} else {
-		result, name, err = decodeNamed(data, password)
-		if err == nil && name != "" && name != filepath.Base(r.path) {
-			r.target = filepath.Join(filepath.Dir(r.path), name)
-		}
-	}
-	if err != nil {
-		return "", err
-	}
-	if r.target != "" {
-		if _, err = os.Lstat(r.target); err == nil {
-			clear(result)
-			return "", fmt.Errorf("%s already exists", r.target)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			clear(result)
+		if err = r.interruption(); err != nil {
 			return "", err
 		}
+		err = rename(tmp, target, unix.RENAME_EXCL)
+		if !errors.Is(err, os.ErrExist) {
+			break
+		}
+		if !r.obfuscate {
+			return "", fmt.Errorf("%s already exists", target)
+		}
 	}
-	defer clear(result)
-	current, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("publish %s: %w", target, err)
+	}
+	published = true
+	parent, err := os.Open(dir)
 	if err != nil {
 		return "", err
 	}
-	if current.Size() != info.Size() || current.Sys().(*syscall.Stat_t).Nlink != 1 || !current.ModTime().Equal(info.ModTime()) {
-		return "", errors.New("file changed during processing")
-	}
-	if ctxErr := r.interruption(); ctxErr != nil {
-		return "", ctxErr
-	}
-	write := (*os.File).WriteAt
-	if r.ops != nil && r.ops.write != nil {
-		write = r.ops.write
-	}
-	// Finish the overwrite and rename before checking cancellation again.
-	if _, err = write(f, result, 0); err != nil {
+	if err = errors.Join(parent.Sync(), parent.Close()); err != nil {
 		return "", err
 	}
-	if err = f.Truncate(int64(len(result))); err != nil {
-		return "", err
+	if r.record != nil {
+		*r.record = append(*r.record, result{source, snapshot{target, output}})
 	}
-	if err = f.Sync(); err != nil {
-		return "", err
-	}
-	if r.target != "" {
-		if err = rename(r.path, r.target, unix.RENAME_EXCL); err != nil {
-			return "", fmt.Errorf("contents %sed, rename to %s failed: %w", r.operation, r.target, err)
-		}
-		if r.out != nil {
-			_, err = fmt.Fprintln(r.out, filepath.Base(r.target))
-		}
+	if r.out != nil {
+		_, err = fmt.Fprintln(r.out, filepath.Base(target))
 	}
 	return "", err
+}
+
+type transferWriter struct {
+	file    *os.File
+	request request
+	offset  int64
+}
+
+func (w *transferWriter) Write(b []byte) (int, error) {
+	if err := w.request.interruption(); err != nil {
+		return 0, err
+	}
+	write := (*os.File).WriteAt
+	if ops := w.request.ops; ops != nil && ops.write != nil {
+		write = ops.write
+	}
+	n, err := write(w.file, b, w.offset)
+	w.offset += int64(n)
+	return n, err
 }
 
 func randomTarget(dir string, random io.Reader) (string, error) {
@@ -182,4 +228,20 @@ func (r request) interruption() error {
 		return nil
 	}
 	return (*r.interrupt).Err()
+}
+
+func destination(path, operation, name string) (string, error) {
+	if operation == "encrypt" {
+		return path + ".seal", nil
+	}
+	if name != "" {
+		if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+			return "", damaged
+		}
+		return filepath.Join(filepath.Dir(path), name), nil
+	}
+	if strings.HasSuffix(path, ".seal") {
+		return strings.TrimSuffix(path, ".seal"), nil
+	}
+	return path + ".decrypted", nil
 }

@@ -11,7 +11,7 @@ seal SHALL accept -o or --obfuscate on encrypt before or after the path and prot
 
 #### Scenario: seal encrypt notes.txt -o succeeds
 - **WHEN** seal encrypt notes.txt -o succeeds
-- **THEN** seal replaces the entire name with 32 random lowercase hexadecimal characters without an extension and prints the new name for a single file
+- **THEN** seal creates a separate output with 32 random lowercase hexadecimal characters without an extension and prints the new name for a single file
 
 #### Scenario: the random name exists
 - **WHEN** the random name exists
@@ -34,8 +34,23 @@ seal SHALL use verified filename metadata only within the current parent directo
 
 #### Scenario: a user renames a file encrypted without obfuscation and decrypts it
 - **WHEN** a user renames a file encrypted without obfuscation and decrypts it
-- **THEN** seal keeps the current name
+- **THEN** seal removes one trailing .seal or appends .decrypted if absent
 
 #### Scenario: the stored name contains a path separator or names a parent directory
 - **WHEN** the stored name contains a path separator or names a parent directory
 - **THEN** seal rejects the name before writing
+
+### Requirement: Ordinary output names
+seal SHALL append .seal to the complete plaintext basename unless -o applies. Verified stored names SHALL take precedence on decryption. Both commands SHALL fail on a fixed name conflict without replacing either entry, even with either -y or --yes.
+
+#### Scenario: Repeated suffix
+- **WHEN** a user encrypts plaintext archive.tar.gz.seal
+- **THEN** seal creates archive.tar.gz.seal.seal and decryption removes only the last suffix
+
+#### Scenario: Legacy input
+- **WHEN** a user decrypts older unnamed ciphertext notes.txt
+- **THEN** seal creates notes.txt.decrypted
+
+#### Scenario: Existing destination
+- **WHEN** notes.txt.seal exists during ordinary encryption of notes.txt
+- **THEN** seal reports the conflict and preserves both files

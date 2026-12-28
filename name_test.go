@@ -37,7 +37,7 @@ func TestObfuscate(t *testing.T) {
 		t.Fatal(skip, err)
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(entries[0].Name()) {
+	if err != nil || len(entries) != 2 || !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(entries[0].Name()) {
 		t.Fatal(entries, err)
 	}
 	r.path = filepath.Join(dir, entries[0].Name())
@@ -60,7 +60,7 @@ func TestRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := request{operation: "decrypt", path: path}
-		target := path
+		target := path + ".decrypted"
 		if name == "notes.txt" {
 			target = filepath.Join(dir, name)
 			if err = os.Mkdir(target, 0700); err != nil {
@@ -111,9 +111,9 @@ func TestRenameOutput(t *testing.T) {
 	}
 	out.Reset()
 	r := request{operation: "encrypt", path: filepath.Join(filepath.Dir(moved), "file"), obfuscate: true, out: &out}
-	_, err := processFile(r, password, func(from, to string, flags uint32) error { return os.ErrExist })
+	_, err := processFile(r, password, func(from, to string, flags uint32) error { return os.ErrPermission })
 	data, e := os.ReadFile(r.path)
-	if err == nil || !strings.Contains(err.Error(), "contents encrypted") || e != nil || !bytes.HasPrefix(data, []byte(magic)) || out.Len() != 0 {
+	if err == nil || !strings.Contains(err.Error(), "publish") || e != nil || len(data) != 0 || out.Len() != 0 {
 		t.Fatal(err, e, out.String())
 	}
 }
@@ -145,7 +145,13 @@ func TestInterruptedRename(t *testing.T) {
 			var out, log bytes.Buffer
 			code := ops.execute(ctx, []string{"encrypt", "-o", path}, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log)
 			files, err := os.ReadDir(dir)
-			if code != 130 || err != nil || len(files) != 1 || files[0].Name() == "plain" || out.String() != files[0].Name()+"\n" || !strings.Contains(log.String(), "1 encrypted") {
+			if code != 130 || err != nil {
+				t.Fatal(code, err)
+			}
+			if step == "write" && (len(files) != 1 || files[0].Name() != "plain" || out.Len() != 0 || !strings.Contains(log.String(), "0 encrypted")) {
+				t.Fatal(files, log.String())
+			}
+			if step == "rename" && (len(files) != 2 || out.String() != files[0].Name()+"\n" || !strings.Contains(log.String(), "1 encrypted")) {
 				t.Fatal(code, out.String(), log.String(), err)
 			}
 		})
@@ -178,20 +184,28 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		writes := 0
 		ops := operations{
 			write: func(f *os.File, b []byte, off int64) (int, error) {
-				writes++
-				if writes == 2 {
+				if off == 0 {
+					writes++
+				}
+				if writes == 2 && !fail {
 					cancel()
 				}
 				return f.WriteAt(b, off)
 			},
 			rename: func(from, to string, flags uint32) error {
 				if fail && writes == 2 {
-					return os.ErrExist
+					cancel()
+					return os.ErrPermission
 				}
 				return unix.RenamexNp(from, to, flags)
 			},
 		}
 		args := []string{"encrypt", "-ro", dir}
+		if disabled {
+			args = append(args, "--yes")
+		} else {
+			args = append(args, "-y")
+		}
 		if disabled {
 			args = append(args, "--no-progress")
 		}
@@ -199,10 +213,10 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		slave.Close()
 		data := <-output
 		log := string(data)
-		summary := "Interrupted. 2 encrypted, 0 skipped, 0 failed"
+		summary := "Interrupted. 1 encrypted, 0 skipped, 0 failed"
 		if fail {
 			summary = "Interrupted. 1 encrypted, 0 skipped, 1 failed"
-			if !strings.Contains(log, filepath.Join(dir, "b")+": contents encrypted, rename") {
+			if !strings.Contains(log, filepath.Join(dir, "b")+": publish") {
 				t.Fatal(log)
 			}
 		}
@@ -222,6 +236,15 @@ func TestDirectoryProgress(t *testing.T) {
 	}
 	for _, disabled := range []bool{false, true} {
 		for _, op := range []string{"encrypt", "decrypt"} {
+			if op == "decrypt" {
+				if err := os.Remove(filepath.Join(dir, "a")); err != nil {
+					t.Fatal(err)
+				}
+			} else if disabled {
+				if err := os.Remove(filepath.Join(dir, "a.seal")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			master, slave, err := pty.Open()
 			if err != nil {
 				t.Fatal(err)
@@ -255,6 +278,22 @@ func TestDirectoryProgress(t *testing.T) {
 			} else if !strings.Contains(log, "\r|") || !strings.Contains(log, "\r \r") {
 				t.Fatalf("missing spinner output: %q", log)
 			}
+		}
+	}
+}
+
+func TestDestination(t *testing.T) {
+	for _, v := range []struct{ op, path, name, want string }{
+		{"encrypt", "a.seal", "", "a.seal.seal"},
+		{"decrypt", "a.seal.seal", "", "a.seal"},
+		{"decrypt", "old", "", "old.decrypted"},
+		{"decrypt", "dir/a.seal", "b", "dir/b"},
+		{"decrypt", "dir/a", "../b", ""},
+		{"decrypt", "dir/a", "..", ""},
+	} {
+		got, err := destination(v.path, v.op, v.name)
+		if got != v.want || (err != nil) != (v.want == "") {
+			t.Fatal(v, got, err)
 		}
 	}
 }

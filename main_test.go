@@ -37,6 +37,9 @@ func TestPaths(t *testing.T) {
 
 func TestFlags(t *testing.T) {
 	for _, op := range []string{"encrypt", "decrypt"} {
+		for _, args := range []string{" -y a", " a -y", " --yes a", " a --yes"} {
+			check(t, op+args, &request{operation: op, path: "a", yes: true}, "")
+		}
 		for _, args := range []string{" --no-progress -r .", " . -r --no-progress"} {
 			check(t, op+args, &request{operation: op, path: ".", recursive: true, noProgress: true}, "")
 		}
@@ -66,7 +69,7 @@ func TestHelp(t *testing.T) {
 			err := cmd.Execute()
 			expected := []string{"Usage:", "--help"}
 			if flag != "" {
-				expected = append(expected, "Examples:", "data loss")
+				expected = append(expected, "Examples:")
 			}
 			if op == "" {
 				expected = append(expected, "encrypt", "decrypt")
@@ -95,7 +98,7 @@ func TestCommands(t *testing.T) {
 		t.Helper()
 		var out, stderr bytes.Buffer
 		got := execute(append(strings.Fields(args), p), prompt, &out, &stderr)
-		if got != code || out.Len() != 0 || !strings.Contains(stderr.String(), want) || (code != 0 && !strings.Contains(stderr.String(), p)) {
+		if got != code || (out.Len() != 0 && out.String() != "notes.seal\n" && out.String() != "notes\n") || !strings.Contains(stderr.String(), want) || (code != 0 && !strings.Contains(stderr.String(), p)) {
 			t.Fatal(got, out.String(), stderr.String())
 		}
 	}
@@ -107,7 +110,11 @@ func TestCommands(t *testing.T) {
 	}
 	run("decrypt --no-progress", nil, 0, "1 skipped")
 	checkBytes(original)
-	run("encrypt -r", password, 0, "1 encrypted")
+	run("encrypt -ry", password, 0, "1 encrypted")
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	p += ".seal"
 	cipher, e := os.ReadFile(p)
 	if e != nil || bytes.Equal(cipher, original) {
 		t.Fatal(e)
@@ -115,12 +122,9 @@ func TestCommands(t *testing.T) {
 	run("encrypt", nil, 0, "1 skipped")
 	run("decrypt", func(bool) ([]byte, error) { return []byte("bad"), nil }, 1, damaged.Error())
 	checkBytes(cipher)
-	run("decrypt", password, 0, "1 decrypted")
+	run("decrypt --yes", password, 0, "1 decrypted")
+	p = strings.TrimSuffix(p, ".seal")
 	checkBytes(original)
-	if e = os.Truncate(p, limit+1); e != nil {
-		t.Fatal(e)
-	}
-	run("encrypt", nil, 1, "268435457")
 	p = t.TempDir()
 	run("encrypt", nil, 1, "requires -r")
 }
@@ -149,6 +153,9 @@ func TestTree(t *testing.T) {
 		if execute([]string{op, "."}, nil, &out, &log) != 1 || !strings.Contains(log.String(), "Usage") {
 			t.Fatal(log.String())
 		}
+		if op == "decrypt" {
+			must(os.Remove(".git/.hidden"))
+		}
 		args := []string{op, "--recursive", "."}
 		if op == "encrypt" {
 			args = append(args, "-o")
@@ -159,7 +166,7 @@ func TestTree(t *testing.T) {
 		}
 		entries, err := os.ReadDir(".git")
 		must(err)
-		if len(entries) != 1 || (entries[0].Name() == ".hidden") != (op == "decrypt") {
+		if len(entries) != 2 {
 			t.Fatal(entries)
 		}
 	}
@@ -178,16 +185,25 @@ func TestMixedTree(t *testing.T) {
 		t.Fatal(log.String())
 	}
 	put("broken", []byte("SEAL"))
+	put("big.seal", []byte("SEAL"))
 	put("big", nil)
-	if err := os.Truncate("big", limit+1); err != nil {
-		t.Fatal(err)
-	}
+	put(".seal-tmp-0123456789abcdef0123456789abcdef", nil)
 	put("valid", []byte("ok"))
 	calls := 0
 	prompt := func(bool) ([]byte, error) { calls++; return []byte("pw"), nil }
-	if execute([]string{"encrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 1 || !strings.Contains(log.String(), "268435457") || !strings.Contains(log.String(), "2 encrypted, 0 skipped, 2 failed") {
+	if execute([]string{"encrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 1 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "2 encrypted, 0 skipped, 3 failed") {
 		t.Fatal(log.String())
 	}
+	mustRemove := func(path string) {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustRemove("valid")
+	mustRemove("taken")
+	put("taken", nil)
+	mustRemove("big.seal")
+	mustRemove("big")
 	for path, password := range map[string]string{"another": "other", "conflict": "pw"} {
 		data, err := encodeNamed(nil, []byte(password), "taken")
 		if err != nil {
@@ -196,7 +212,7 @@ func TestMixedTree(t *testing.T) {
 		put(path, data)
 	}
 	log.Reset()
-	if execute([]string{"decrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 2 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "2 decrypted, 1 skipped, 3 failed") {
+	if execute([]string{"decrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 2 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "1 decrypted, 1 skipped, 4 failed") {
 		t.Fatal(log.String())
 	}
 }

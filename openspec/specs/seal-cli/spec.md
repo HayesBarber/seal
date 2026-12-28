@@ -17,8 +17,8 @@ The project SHALL provide a Go module and a root executable package that builds 
 seal SHALL accept exactly one path per operation with the following syntax.
 
 ```text
-seal encrypt [-r|--recursive] [-o|--obfuscate] [--no-progress] [--] <path>
-seal decrypt [-r|--recursive] [--no-progress] [--] <path>
+seal encrypt [-r|--recursive] [-o|--obfuscate] [--no-progress] [-y|--yes] [--] <path>
+seal decrypt [-r|--recursive] [--no-progress] [-y|--yes] [--] <path>
 ```
 
 #### Scenario: Select the operation
@@ -34,7 +34,7 @@ seal decrypt [-r|--recursive] [--no-progress] [--] <path>
 - **THEN** seal prints a reason and brief usage to stderr and exits nonzero before dispatch
 
 ### Requirement: Operation flags
-seal SHALL accept boolean flags before or after the path. Both commands SHALL accept -r, --recursive and --no-progress. Only encrypt SHALL accept -o and --obfuscate.
+seal SHALL accept boolean flags before or after the path. Both commands SHALL accept -y and --yes for automatic source deletion after processing. Both commands SHALL accept -r, --recursive and --no-progress. Only encrypt SHALL accept -o and --obfuscate.
 
 #### Scenario: Combine options
 - **WHEN** the user runs `seal encrypt -r docs -o` or `seal encrypt --obfuscate docs --recursive`
@@ -69,8 +69,12 @@ seal SHALL show brief root help with no arguments and full help for -h or --help
 
 #### Scenario: Read command help
 - **WHEN** the user requests help
-- **THEN** seal prints usage, applicable flags, examples and a warning about possible data loss during direct writes to stdout and exits 0 without a password
+- **THEN** seal prints usage, applicable flags, examples and instructions for separate outputs, the default keep decision and both aliases (-y, --yes) to stdout and exits 0 without a password
 
 #### Scenario: Find the spinner option
 - **WHEN** a user requests help for encrypt or decrypt
 - **THEN** the help explains that --no-progress hides the directory spinner
+
+#### Scenario: Automatic consent
+- **WHEN** a user runs either command with either -y or --yes before or after the path
+- **THEN** seal omits only the deletion prompt and retains all password checks

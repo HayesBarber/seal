@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,12 +17,12 @@ import (
 )
 
 type request struct {
-	ops                              *operations
-	interrupt                        *context.Context
-	out                              io.Writer
-	operation, path, target          string
-	recursive, obfuscate, noProgress bool
-	input                            *[]byte
+	ops                                   *operations
+	interrupt                             *context.Context
+	out                                   io.Writer
+	operation, path                       string
+	recursive, obfuscate, noProgress, yes bool
+	record                                *[]result
 }
 
 var reported = errors.New("operation failed")
@@ -46,6 +47,8 @@ func (ops operations) execute(ctx context.Context, args []string, prompt promptF
 		return password, err
 	}
 	root := newRoot(func(r request) error {
+		var records []result
+		r.record = &records
 		r.ops = &ops
 		r.interrupt = &ctx
 		info, statErr := os.Lstat(r.path)
@@ -59,22 +62,24 @@ func (ops operations) execute(ctx context.Context, args []string, prompt promptF
 		prompt, wipe := oncePrompt(prompt)
 		defer wipe()
 		skip, err := process(r, prompt)
-		if errors.Is(err, context.Canceled) {
-			return err
-		}
+
 		changed, skipped, failed := 1, 0, 0
-		if err != nil {
+		if errors.Is(err, context.Canceled) {
+			changed = 0
+		} else if err != nil {
 			fmt.Fprintf(diagnostics, "%s: %v\n", r.path, err)
 			changed, failed = 0, 1
 		} else if skip != "" {
 			fmt.Fprintf(diagnostics, "%s: %s\n", r.path, skip)
 			changed, skipped = 0, 1
 		}
+		deleted, issues := r.cleanup(diagnostics)
+		failed += issues
 		if r.interruption() != nil {
 			fmt.Fprint(diagnostics, "Interrupted. ")
 		}
-		fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
-		if err != nil {
+		fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed, %d deleted\n", changed, r.operation, skipped, failed, deleted)
+		if failed > 0 {
 			return reported
 		}
 		return nil
@@ -105,9 +110,8 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "Ctrl+C lets the current write and rename finish. A forced exit can cause data loss."
-	root.Long = "Encrypt or decrypt files up to 256 MiB each.\n\n" + warning
-	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt"
+	root.Long = "Encrypt or decrypt files."
+	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt.seal"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.Println("Usage: seal encrypt|decrypt [flags] <path>\nUse --help for instructions.")
 		return nil
@@ -133,6 +137,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return dispatch(r)
 			},
 		}
+		cmd.Flags().BoolVarP(&r.yes, "yes", "y", false, "Delete successful sources after processing without confirmation")
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
 		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
@@ -146,7 +151,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return fmt.Errorf("%w\nUsage: seal decrypt [-r] [--] <path>", err)
 			})
 		}
-		cmd.Long = cmd.Short + " or a directory with -r. This includes hidden directories such as .git.\n\n" + warning
+		cmd.Long = cmd.Short + " or a directory with -r. This includes hidden directories such as .git."
 		cmd.Example = "  seal " + operation + " notes.txt\n  seal " + operation + " -- -notes.txt"
 		root.AddCommand(cmd)
 	}
@@ -197,6 +202,8 @@ func spinner(out io.Writer, disabled bool) func(bool) {
 	}
 }
 
+var temporaryName = regexp.MustCompile(`^\.seal-tmp-[0-9a-f]{32}$`)
+
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	spin := spinner(diagnostics, r.noProgress)
 	read := prompt
@@ -207,14 +214,13 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 		return password, err
 	})
 	defer wipe()
-	var input []byte
-	r.input = &input
+
 	var changed, skipped, failed int
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
 		if r.interruption() != nil {
 			return filepath.SkipAll
 		}
-		if err == nil && entry.IsDir() {
+		if err == nil && (entry.IsDir() || temporaryName.MatchString(entry.Name())) {
 			return nil
 		}
 		var skip string
@@ -243,10 +249,12 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	if err != nil {
 		return err
 	}
+	deleted, issues := r.cleanup(diagnostics)
+	failed += issues
 	if r.interruption() != nil {
 		fmt.Fprint(diagnostics, "Interrupted. ")
 	}
-	fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed\n", changed, r.operation, skipped, failed)
+	fmt.Fprintf(diagnostics, "%d %sed, %d skipped, %d failed, %d deleted\n", changed, r.operation, skipped, failed, deleted)
 	if failed > 0 {
 		return reported
 	}

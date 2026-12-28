@@ -7,7 +7,7 @@ Stop a command at a file boundary and tell the user which operations finished.
 ## Requirements
 
 ### Requirement: Controlled stop
-After successful password entry, seal SHALL stop scheduling files on Ctrl+C and exit with code 130 after the active write and associated rename finish.
+After password entry, seal SHALL stop on Ctrl+C, cancel pending deletions even with either -y or --yes and exit 130. Seal SHALL keep completed outputs.
 
 #### Scenario: Ctrl+C occurs during a password prompt
 - **WHEN** Ctrl+C occurs during a password prompt
@@ -18,16 +18,24 @@ After successful password entry, seal SHALL stop scheduling files on Ctrl+C and 
 - **THEN** seal leaves that file untouched and starts no further files
 
 #### Scenario: Ctrl+C occurs during a single-file overwrite with a pending rename
-- **WHEN** Ctrl+C occurs during a single-file overwrite with a pending rename
-- **THEN** seal completes the write and rename and prints the resulting name before exit
+- **WHEN** either command receives Ctrl+C before publication
+- **THEN** seal removes the active temporary file and keeps all sources
+
+#### Scenario: Ctrl+C during confirmation
+- **WHEN** the user interrupts the deletion prompt
+- **THEN** seal keeps every source
+
+#### Scenario: Ctrl+C during deletion
+- **WHEN** one deletion has finished and the user interrupts cleanup
+- **THEN** seal stops further deletions and reports the completed deletion
 
 ### Requirement: Partial totals
-After password entry, seal SHALL clear the recursive spinner and print an interrupted summary on stderr.
+seal SHALL clear the spinner and report partial totals on stderr after interruption following password entry.
 
 #### Scenario: Ctrl+C occurs during the second successful write in a tree of four eligible files
-- **WHEN** Ctrl+C occurs during the second successful write in a tree of four eligible files
-- **THEN** seal counts two successes and excludes the two unvisited files
+- **WHEN** the user interrupts the second transfer before publication with either -y or --yes
+- **THEN** seal counts one completed output and zero deletions and excludes unvisited files
 
 #### Scenario: a pending rename fails during interruption
-- **WHEN** a pending rename fails during interruption
-- **THEN** seal reports the path and counts the failure before exit 130
+- **WHEN** publication fails during cancellation
+- **THEN** seal counts the failure, keeps all sources and exits 130
