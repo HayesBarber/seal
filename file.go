@@ -40,12 +40,16 @@ func (s snapshot) check() error {
 
 type result struct{ source, output snapshot }
 
-func process(r request, prompt promptFunc) (string, error) {
+func (r request) renameFunc() func(string, string, uint32) error {
 	rename := unix.RenamexNp
 	if r.ops != nil && r.ops.rename != nil {
 		rename = r.ops.rename
 	}
-	return processFile(r, prompt, rename)
+	return rename
+}
+
+func process(r request, prompt promptFunc) (string, error) {
+	return processFile(r, prompt, r.renameFunc())
 }
 
 func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (skip string, err error) {

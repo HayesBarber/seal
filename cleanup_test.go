@@ -104,7 +104,9 @@ func TestCancelCleanup(t *testing.T) {
 			}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
+		var deleted string
 		ops := operations{input: cancelInput{cancel}, remove: func(path string) error {
+			deleted = path
 			err := os.Remove(path)
 			cancel()
 			return err
@@ -121,8 +123,11 @@ func TestCancelCleanup(t *testing.T) {
 		if code != 130 || !strings.Contains(log.String(), "Interrupted. 2 encrypted") || !strings.Contains(log.String(), want) {
 			t.Fatal(code, log.String())
 		}
-		if _, err := os.Stat(dir + "/b"); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"a", "b"} {
+			path := dir + "/" + name
+			if _, err := os.Stat(path); path != deleted && err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

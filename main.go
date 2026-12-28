@@ -17,6 +17,7 @@ import (
 )
 
 type request struct {
+	jobs                                  int
 	ops                                   *operations
 	interrupt                             *context.Context
 	out                                   io.Writer
@@ -215,46 +216,91 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	})
 	defer wipe()
 
+	type outcome struct {
+		path    string
+		records []result
+		err     error
+	}
+	results := make(chan outcome)
+	active := 0
+	limit := r.jobs
+	if limit == 0 {
+		limit = 4
+	}
 	var changed, skipped, failed int
 	report := func(path, skip string, err error, records []result) {
-		spin(false)
 		switch {
 		case errors.Is(err, context.Canceled):
 			return
 		case err != nil:
 			failed++
+			spin(false)
 			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
+			spin(true)
 		case skip != "":
 			skipped++
 			if skip == "multiple hard links" {
+				spin(false)
 				fmt.Fprintf(diagnostics, "%s: %s\n", path, skip)
+				spin(true)
 			}
 		default:
 			changed++
 			*r.record = append(*r.record, records...)
 		}
 	}
+	collect := func() {
+		done := <-results
+		active--
+		report(done.path, "", done.err, done.records)
+	}
+	spin(true)
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
 		if r.interruption() != nil {
 			return filepath.SkipAll
 		}
-		if err == nil && (entry.IsDir() || temporaryName.MatchString(entry.Name())) {
+		if err != nil {
+			report(path, "", err, nil)
 			return nil
 		}
-		var records []result
-		var skip string
-		if err == nil {
-			file := r
-			file.path = path
-			file.record = &records
-			spin(true)
-			skip, err = process(file, prompt)
-		} else {
-			spin(true)
+		if entry.IsDir() || temporaryName.MatchString(entry.Name()) {
+			return nil
 		}
-		report(path, skip, err, records)
+		if active == limit {
+			collect()
+		}
+		if r.interruption() != nil {
+			return filepath.SkipAll
+		}
+		file := r
+		file.path = path
+		input, skip, err := prepare(file)
+		if input == nil {
+			report(path, skip, err, nil)
+			return nil
+		}
+		password, err := prompt(r.operation == "encrypt")
+		if err != nil || r.interruption() != nil {
+			input.file.Close()
+			if err != nil {
+				report(path, "", err, nil)
+			}
+			return filepath.SkipAll
+		}
+		active++
+		go func() {
+			done := outcome{path: path}
+			input.record = &done.records
+			done.err = input.transfer(password, file.renameFunc())
+			input.file.Close()
+			results <- done
+		}()
 		return nil
 	})
+	for active > 0 {
+		collect()
+	}
+	spin(false)
 	if err != nil {
 		return err
 	}
