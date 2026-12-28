@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -74,7 +75,7 @@ func TestHelp(t *testing.T) {
 			if op == "" {
 				expected = append(expected, "encrypt", "decrypt")
 			} else {
-				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner")
+				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner", "--jobs", "512 MiB", "default")
 			}
 			if err != nil || stderr.Len() != 0 || strings.Contains(out.String(), "--obfuscate") != (op == "encrypt") {
 				t.Fatalf("%v %q %q", err, out.String(), stderr.String())
@@ -214,5 +215,67 @@ func TestMixedTree(t *testing.T) {
 	log.Reset()
 	if execute([]string{"decrypt", "-r", "."}, prompt, nil, &log) != 1 || calls != 2 || !strings.Contains(log.String(), "already exists") || !strings.Contains(log.String(), "1 decrypted, 1 skipped, 4 failed") {
 		t.Fatal(log.String())
+	}
+}
+
+func TestJobs(t *testing.T) {
+	for _, op := range []string{"encrypt", "decrypt"} {
+		for _, v := range []string{"", "0", "-1", "bad", "999999999999999999999999"} {
+			check(t, op+" -r . --jobs "+v, nil, "jobs")
+		}
+		check(t, op+" --jobs 1 file", &request{operation: op, path: "file", jobs: 1}, "")
+		check(t, op+" -r . --jobs 04", &request{operation: op, path: ".", recursive: true, jobs: 4}, "")
+	}
+}
+
+func TestParallelRecovery(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"one", "two", "three"} {
+		if err := os.WriteFile(dir+"/"+name, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var log bytes.Buffer
+	if execute([]string{"encrypt", "-roy", dir}, password, io.Discard, &log) != 0 || !strings.Contains(log.String(), "3 encrypted, 0 skipped, 0 failed, 3 deleted") {
+		t.Fatal(log.String())
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 3 {
+		t.Fatal(files, err)
+	}
+	isolated := t.TempDir()
+	single := isolated + "/copy"
+	if err := os.Rename(dir+"/"+files[0].Name(), single); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if execute([]string{"decrypt", single, "--jobs", "4", "-y"}, password, &output, &log) != 0 {
+		t.Fatal(log.String())
+	}
+	name := strings.TrimSpace(output.String())
+	if name != "one" && name != "two" && name != "three" {
+		t.Fatal(name)
+	}
+	if data, err := os.ReadFile(isolated + "/" + name); err != nil || string(data) != name {
+		t.Fatal(err, string(data))
+	}
+	if err := os.WriteFile(dir+"/bad", []byte("SEAL"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	log.Reset()
+	if execute([]string{"decrypt", "-ry", dir, "--jobs", "2"}, password, io.Discard, &log) != 1 || !strings.Contains(log.String(), "2 decrypted, 0 skipped, 1 failed, 2 deleted") {
+		t.Fatal(log.String())
+	}
+	for _, other := range []string{"one", "two", "three", "bad"} {
+		if other == name {
+			continue
+		}
+		want := other
+		if other == "bad" {
+			want = "SEAL"
+		}
+		if data, err := os.ReadFile(dir + "/" + other); err != nil || string(data) != want {
+			t.Fatal(other, err, string(data))
+		}
 	}
 }

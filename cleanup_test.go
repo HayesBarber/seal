@@ -109,7 +109,7 @@ func TestCancelCleanup(t *testing.T) {
 			cancel()
 			return err
 		}}
-		args := []string{"encrypt", "-r", dir}
+		args := []string{"encrypt", "-r", dir, "--jobs", "1"}
 		want := "0 deleted"
 		if flag != "" {
 			args = append(args, flag)
@@ -123,6 +123,10 @@ func TestCancelCleanup(t *testing.T) {
 		}
 		if _, err := os.Stat(dir + "/b"); err != nil {
 			t.Fatal(err)
+		}
+		_, err := os.Stat(dir + "/a")
+		if flag == "" && err != nil || flag != "" && !os.IsNotExist(err) {
+			t.Fatalf("first source after %q: %v", flag, err)
 		}
 	}
 }

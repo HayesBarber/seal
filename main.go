@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 )
 
 type request struct {
+	jobs                                  int
 	ops                                   *operations
 	interrupt                             *context.Context
 	out                                   io.Writer
@@ -24,6 +26,8 @@ type request struct {
 	recursive, obfuscate, noProgress, yes bool
 	record                                *[]result
 }
+
+const defaultJobs = 4
 
 var reported = errors.New("operation failed")
 
@@ -123,6 +127,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 	for _, operation := range []string{"encrypt", "decrypt"} {
 		r := request{operation: operation}
+		var jobs string
 		cmd := &cobra.Command{
 			Use:   operation + " [--] <path>",
 			Short: operation + " a file",
@@ -133,12 +138,20 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 				return nil
 			},
 			RunE: func(cmd *cobra.Command, args []string) error {
+				if cmd.Flags().Changed("jobs") {
+					n, err := strconv.ParseInt(jobs, 10, 0)
+					if err != nil || n < 1 || strings.HasPrefix(jobs, "+") {
+						return fmt.Errorf("--jobs requires a positive decimal integer\nUsage: %s", cmd.UseLine())
+					}
+					r.jobs = int(n)
+				}
 				r.path = args[0]
 				return dispatch(r)
 			},
 		}
 		cmd.Flags().BoolVarP(&r.yes, "yes", "y", false, "Delete successful sources after processing without confirmation")
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
+		cmd.Flags().StringVar(&jobs, "jobs", strconv.Itoa(defaultJobs), "Maximum concurrent transfers per tree. Allow about 512 MiB per job. Use 1 for sequential processing.")
 		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
@@ -215,37 +228,91 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	})
 	defer wipe()
 
+	type outcome struct {
+		path    string
+		records []result
+		err     error
+	}
+	results := make(chan outcome)
+	active := 0
+	limit := r.jobs
+	if limit == 0 {
+		limit = defaultJobs
+	}
 	var changed, skipped, failed int
+	report := func(path, skip string, err error, records []result) {
+		switch {
+		case errors.Is(err, context.Canceled):
+			return
+		case err != nil:
+			failed++
+			spin(false)
+			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
+			spin(true)
+		case skip != "":
+			skipped++
+			if skip == "multiple hard links" {
+				spin(false)
+				fmt.Fprintf(diagnostics, "%s: %s\n", path, skip)
+				spin(true)
+			}
+		default:
+			changed++
+			*r.record = append(*r.record, records...)
+		}
+	}
+	collect := func() {
+		done := <-results
+		active--
+		report(done.path, "", done.err, done.records)
+	}
+	spin(true)
 	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
 		if r.interruption() != nil {
 			return filepath.SkipAll
 		}
-		if err == nil && (entry.IsDir() || temporaryName.MatchString(entry.Name())) {
+		if err != nil {
+			report(path, "", err, nil)
 			return nil
 		}
-		var skip string
-		if err == nil {
-			r.path = path
-			spin(true)
-			skip, err = process(r, prompt)
-			spin(false)
+		if entry.IsDir() || temporaryName.MatchString(entry.Name()) {
+			return nil
 		}
-		switch {
-		case errors.Is(err, context.Canceled):
+		if active == limit {
+			collect()
+		}
+		if r.interruption() != nil {
 			return filepath.SkipAll
-		case err != nil:
-			failed++
-			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
-		case skip != "":
-			skipped++
-			if skip == "multiple hard links" {
-				fmt.Fprintf(diagnostics, "%s: %s\n", path, skip)
-			}
-		default:
-			changed++
 		}
+		file := r
+		file.path = path
+		input, skip, err := prepare(file)
+		if input == nil {
+			report(path, skip, err, nil)
+			return nil
+		}
+		password, err := prompt(r.operation == "encrypt")
+		if err != nil || r.interruption() != nil {
+			input.file.Close()
+			if err != nil {
+				report(path, "", err, nil)
+			}
+			return filepath.SkipAll
+		}
+		active++
+		go func() {
+			done := outcome{path: path}
+			input.record = &done.records
+			done.err = input.transfer(password, file.renameFunc())
+			input.file.Close()
+			results <- done
+		}()
 		return nil
 	})
+	for active > 0 {
+		collect()
+	}
+	spin(false)
 	if err != nil {
 		return err
 	}

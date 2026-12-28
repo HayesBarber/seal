@@ -40,65 +40,98 @@ func (s snapshot) check() error {
 
 type result struct{ source, output snapshot }
 
-func process(r request, prompt promptFunc) (string, error) {
+func (r request) renameFunc() func(string, string, uint32) error {
 	rename := unix.RenamexNp
 	if r.ops != nil && r.ops.rename != nil {
 		rename = r.ops.rename
 	}
-	return processFile(r, prompt, rename)
+	return rename
+}
+
+func process(r request, prompt promptFunc) (string, error) {
+	return processFile(r, prompt, r.renameFunc())
 }
 
 func processFile(r request, prompt promptFunc, rename func(string, string, uint32) error) (skip string, err error) {
+	input, skip, err := prepare(r)
+	if input == nil {
+		return skip, err
+	}
+	defer input.file.Close()
+	password, err := prompt(r.operation == "encrypt")
+	if err != nil {
+		return "", err
+	}
+	return "", input.transfer(password, rename)
+}
+
+type preparedInput struct {
+	request
+	file *os.File
+	info os.FileInfo
+}
+
+func prepare(r request) (*preparedInput, string, error) {
 	f, err := os.OpenFile(r.path, syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
-		return "symbolic link", nil
+		return nil, "symbolic link", nil
 	}
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	defer f.Close()
+	info, skip, err := selectInput(r, f)
+	if err != nil || skip != "" {
+		f.Close()
+		return nil, skip, err
+	}
+	return &preparedInput{r, f, info}, "", nil
+}
+
+func selectInput(r request, f *os.File) (os.FileInfo, string, error) {
 	info, err := f.Stat()
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("expected a regular file")
+		return nil, "", errors.New("expected a regular file")
 	}
 	if info.Sys().(*syscall.Stat_t).Nlink > 1 {
-		return "multiple hard links", nil
+		return nil, "multiple hard links", nil
 	}
 	var prefix [4]byte
 	_, err = f.ReadAt(prefix[:], 0)
 	if err != nil && err != io.EOF {
-		return "", err
+		return nil, "", err
 	}
 	sealed := string(prefix[:]) == "SEAL"
 	encrypt := r.operation == "encrypt"
 	if !sealed && !encrypt {
-		return "ordinary plaintext", nil
+		return nil, "ordinary plaintext", nil
 	}
 	if sealed {
 		var header [512]byte
 		n, e := f.ReadAt(header[:], 0)
 		if e != nil && e != io.EOF {
-			return "", e
+			return nil, "", e
 		}
 		if _, e = inspect(header[:n], info.Size()); e != nil {
-			return "", e
+			return nil, "", e
 		}
 		if encrypt {
-			return "already encrypted", nil
+			return nil, "already encrypted", nil
 		}
 	}
 	if err = r.interruption(); err != nil {
-		return "", err
+		return nil, "", err
 	}
-	password, err := prompt(encrypt)
-	if err != nil {
-		return "", err
-	}
+	return info, "", nil
+}
+
+func (input *preparedInput) transfer(password []byte, rename func(string, string, uint32) error) (err error) {
+	r, f, info := input.request, input.file, input.info
+	encrypt := r.operation == "encrypt"
 	if err = r.interruption(); err != nil {
-		return "", err
+		return err
 	}
 	dir := filepath.Dir(r.path)
 	var raw [16]byte
@@ -106,7 +139,7 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	tmp := filepath.Join(dir, ".seal-tmp-"+hex.EncodeToString(raw[:]))
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return "", err
+		return err
 	}
 	closed, published := false, false
 	defer func() {
@@ -128,55 +161,55 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 		name, err = decryptStream(writer, f, password)
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 	source := snapshot{r.path, info}
 	if err = source.check(); err != nil {
-		return "", err
+		return err
 	}
 	if err = out.Sync(); err != nil {
-		return "", err
+		return err
 	}
 	output, err := out.Stat()
 	if err != nil {
-		return "", err
+		return err
 	}
 	closed = true
 	if err = out.Close(); err != nil {
-		return "", err
+		return err
 	}
 	target, err := destination(r.path, r.operation, name)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for {
 		if r.obfuscate {
 			target, err = randomTarget(dir, rand.Reader)
 			if err != nil {
-				return "", err
+				return err
 			}
 		}
 		if err = r.interruption(); err != nil {
-			return "", err
+			return err
 		}
 		err = rename(tmp, target, unix.RENAME_EXCL)
 		if !errors.Is(err, os.ErrExist) {
 			break
 		}
 		if !r.obfuscate {
-			return "", fmt.Errorf("%s already exists", target)
+			return fmt.Errorf("%s already exists", target)
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("publish %s: %w", target, err)
+		return fmt.Errorf("publish %s: %w", target, err)
 	}
 	published = true
 	parent, err := os.Open(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err = errors.Join(parent.Sync(), parent.Close()); err != nil {
-		return "", err
+		return err
 	}
 	if r.record != nil {
 		*r.record = append(*r.record, result{source, snapshot{target, output}})
@@ -184,7 +217,7 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if r.out != nil {
 		_, err = fmt.Fprintln(r.out, filepath.Base(target))
 	}
-	return "", err
+	return err
 }
 
 type transferWriter struct {

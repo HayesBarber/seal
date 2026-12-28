@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -181,23 +182,40 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		defer cancel()
 		output := make(chan []byte, 1)
 		go func() { data, _ := io.ReadAll(master); output <- data }()
-		writes := 0
+		var writes atomic.Int32
+		first := make(chan struct{})
+		var published atomic.Int32
+		second := make(chan struct{})
 		ops := operations{
 			write: func(f *os.File, b []byte, off int64) (int, error) {
 				if off == 0 {
-					writes++
+					switch writes.Add(1) {
+					case 1:
+					case 2:
+						<-first
+					default:
+						<-second
+					}
 				}
-				if writes == 2 && !fail {
+				if published.Load() > 0 && !fail {
 					cancel()
+					if published.CompareAndSwap(1, 2) {
+						close(second)
+					}
 				}
 				return f.WriteAt(b, off)
 			},
 			rename: func(from, to string, flags uint32) error {
-				if fail && writes == 2 {
+				if fail && published.Load() > 0 {
 					cancel()
+					close(second)
 					return os.ErrPermission
 				}
-				return unix.RenamexNp(from, to, flags)
+				err := unix.RenamexNp(from, to, flags)
+				if published.Add(1) == 1 {
+					close(first)
+				}
+				return err
 			},
 		}
 		args := []string{"encrypt", "-ro", dir}
@@ -216,15 +234,15 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		summary := "Interrupted. 1 encrypted, 0 skipped, 0 failed"
 		if fail {
 			summary = "Interrupted. 1 encrypted, 0 skipped, 1 failed"
-			if !strings.Contains(log, filepath.Join(dir, "b")+": publish") {
+			if !strings.Contains(log, ": publish") {
 				t.Fatal(log)
 			}
 		}
 		if strings.Contains(log, "\r \r") != !disabled || strings.Contains(log, "\r|") != !disabled {
 			t.Fatalf("disabled=%t: %q", disabled, log)
 		}
-		if code != 130 || writes != 2 || !strings.Contains(log, summary) || strings.Contains(log[strings.Index(log, summary):], "\r|") {
-			t.Fatal(code, writes, log)
+		if code != 130 || writes.Load() != 4 || !strings.Contains(log, summary) || strings.Contains(log[strings.Index(log, summary):], "\r|") {
+			t.Fatal(code, writes.Load(), log)
 		}
 	}
 }
