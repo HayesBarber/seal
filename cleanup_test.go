@@ -121,11 +121,12 @@ func TestCancelCleanup(t *testing.T) {
 		if code != 130 || !strings.Contains(log.String(), "Interrupted. 2 encrypted") || !strings.Contains(log.String(), want) {
 			t.Fatal(code, log.String())
 		}
-		for _, name := range []string{"a", "b"} {
-			path := dir + "/" + name
-			if _, err := os.Stat(path); path == dir+"/b" && err != nil {
-				t.Fatal(err)
-			}
+		if _, err := os.Stat(dir + "/b"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(dir + "/a")
+		if flag == "" && err != nil || flag != "" && !os.IsNotExist(err) {
+			t.Fatalf("first source after %q: %v", flag, err)
 		}
 	}
 }
