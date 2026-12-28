@@ -22,7 +22,7 @@ seal SHALL require -r or --recursive on directories for both commands and accept
 - **THEN** seal includes hidden files and subdirectories, including .git, without another confirmation
 
 ### Requirement: File selection
-seal SHALL process each initial entry once and apply the single-file skip rules throughout the tree.
+seal SHALL process each initial entry once, exclude new outputs and reserved .seal-tmp- names with 32 lowercase hexadecimal digits and apply the single-file skip rules throughout the tree.
 
 #### Scenario: the tree contains links, files already in the requested state and eligible files
 - **WHEN** the tree contains links, files already in the requested state and eligible files
@@ -43,8 +43,12 @@ seal SHALL use one password for the tree and request confirmation once only for 
 seal SHALL continue after individual errors and include failures in the final summary.
 
 #### Scenario: a file exceeds the size limit, has detectable damage or has a name conflict
-- **WHEN** a file exceeds the size limit, has detectable damage or has a name conflict
-- **THEN** seal preserves that file, reports its path and reason, includes the size for a size error and returns nonzero after processing the remaining files
+- **WHEN** a valid file exceeds the former size limit
+- **THEN** seal processes it and continues with the next file
+
+#### Scenario: Damage or conflict
+- **WHEN** a file has detectable damage or has a name conflict
+- **THEN** seal preserves that file, reports its path and reason, continues and returns nonzero
 
 ### Requirement: Terminal feedback
 seal SHALL show only an unlabeled spinner for directory progress when stderr is a terminal and the user omits --no-progress.
@@ -65,3 +69,18 @@ seal SHALL show only an unlabeled spinner for directory progress when stderr is 
 #### Scenario: The user interrupts a run without progress
 - **WHEN** the user presses Ctrl+C during directory processing with --no-progress after password entry
 - **THEN** seal prints partial totals on stderr and exits with code 130 without spinner output
+
+### Requirement: Tree deletion
+seal SHALL ask once after traversal for both commands if any file succeeded. With -y or --yes seal SHALL automatically delete only eligible sources after traversal.
+
+#### Scenario: Partial success
+- **WHEN** 98 files succeed and two fail and the user approves deletion
+- **THEN** seal deletes the 98 unchanged successful sources, keeps the two failed sources and returns nonzero
+
+#### Scenario: Automatic deletion
+- **WHEN** the same run uses -y or --yes
+- **THEN** seal applies the same selection without a deletion prompt
+
+#### Scenario: No successes
+- **WHEN** no file succeeds
+- **THEN** seal omits the deletion prompt

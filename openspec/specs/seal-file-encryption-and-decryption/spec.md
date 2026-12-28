@@ -6,30 +6,8 @@ Protect the contents of a regular file and restore the exact original bytes with
 
 ## Requirements
 
-### Requirement: Direct overwrite
-seal SHALL prepare the complete result in memory and overwrite the same file without a temporary file or journal.
-
-#### Scenario: a user encrypts file.txt
-- **WHEN** a user encrypts file.txt
-- **THEN** the file keeps its identity and name and contains authenticated ciphertext
-
-#### Scenario: a user decrypts a valid file with the correct password
-- **WHEN** a user decrypts a valid file with the correct password
-- **THEN** the file contains the exact original bytes, including a length of zero for an empty input
-
-### Requirement: Size limit
-seal SHALL limit the original data to 256 MiB and exclude format overhead.
-
-#### Scenario: the original contains 268435456 bytes
-- **WHEN** the original contains 268435456 bytes
-- **THEN** both operations accept the size
-
-#### Scenario: the original exceeds the limit
-- **WHEN** the original exceeds the limit
-- **THEN** seal reports the path and size as a failure before writing
-
 ### Requirement: Integrity
-seal SHALL verify the complete encrypted payload before decryption writes any data.
+seal SHALL write only authenticated plaintext chunks to private temporary storage and verify the complete payload before publication.
 
 #### Scenario: the password is incorrect or authentication fails
 - **WHEN** the password is incorrect or authentication fails
@@ -85,7 +63,7 @@ seal SHALL request a nonempty password without echo only at the first eligible f
 - **THEN** seal omits the password prompt
 
 ### Requirement: Results
-seal SHALL send prompts, diagnostics and a one-line summary to stderr and reserve stdout for single-file rename results.
+seal SHALL send prompts, diagnostics and a one-line summary to stderr and reserve stdout for the final output name for each successful single-file command.
 
 #### Scenario: one file qualifies for a routine skip
 - **WHEN** one file qualifies for a routine skip
@@ -98,3 +76,37 @@ seal SHALL send prompts, diagnostics and a one-line summary to stderr and reserv
 #### Scenario: a file fails
 - **WHEN** a file fails
 - **THEN** seal prints its path and reason separately and returns a nonzero code
+
+### Requirement: Separate output
+seal SHALL stream both operations with bounded file buffers and no fixed size limit. Seal SHALL use a private temporary file in the same directory and publish it exclusively after successful completion, sync and close.
+
+#### Scenario: Large round trip
+- **WHEN** a user encrypts and decrypts 268435457 bytes with the source moved aside
+- **THEN** the separate result contains the exact original bytes
+
+#### Scenario: Empty input
+- **WHEN** a user decrypts an encrypted empty file
+- **THEN** the output has zero bytes
+
+#### Scenario: Late failure
+- **WHEN** authentication, writing, sync or close fails before publication
+- **THEN** seal removes the temporary file, reports the failure and keeps the source without publishing a result
+
+### Requirement: Source deletion
+seal SHALL ask once after processing if successful outputs exist, unless -y or --yes gives consent. Both commands SHALL restrict deletion to successful sources and check identity, size and modification time immediately before each deletion.
+
+#### Scenario: Default answer
+- **WHEN** the user presses Enter or declines
+- **THEN** seal keeps both copies
+
+#### Scenario: Consent
+- **WHEN** the user confirms or supplies -y or --yes
+- **THEN** seal deletes each eligible unchanged source after processing
+
+#### Scenario: Changed source
+- **WHEN** the path identifies another file or the size or modification time changed
+- **THEN** seal keeps the entry, reports failure and continues
+
+#### Scenario: Removal error
+- **WHEN** deletion fails
+- **THEN** seal reports the path and reason, retains the output and returns nonzero
