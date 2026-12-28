@@ -27,14 +27,14 @@ seal SHALL continue after individual errors and include failures in the final su
 ## ADDED Requirements
 
 ### Requirement: Tree deletion
-seal SHALL ask once after traversal for both commands if any file succeeded. With --yes seal SHALL automatically delete only eligible sources after traversal.
+seal SHALL ask once after traversal for both commands if any file succeeded. With -y or --yes seal SHALL automatically delete only eligible sources after traversal.
 
 #### Scenario: Partial success
 - **WHEN** 98 files succeed and two fail and the user approves deletion
 - **THEN** seal deletes the 98 unchanged successful sources, keeps the two failed sources and returns nonzero
 
 #### Scenario: Automatic deletion
-- **WHEN** the same run uses --yes
+- **WHEN** the same run uses -y or --yes
 - **THEN** seal applies the same selection without a deletion prompt
 
 #### Scenario: No successes

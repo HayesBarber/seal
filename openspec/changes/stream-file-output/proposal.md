@@ -8,7 +8,7 @@ A failed overwrite can destroy the only copy of a file. Seal also loads the enti
 
 - **BREAKING** Write each result to a separate file. Append `.seal` or use an extensionless random name. Restore stored names and support older files.
 - Stream both operations without a fixed file size limit. Publish only complete results. Preserve existing destinations.
-- **BREAKING** Keep sources by default. Ask once after processing. Accept `--yes` for automatic deletion of successful sources after verification.
+- **BREAKING** Keep sources by default. Ask once after processing. Accept `-y` or `--yes` for automatic deletion of successful sources after verification.
 - **BREAKING** Cancel pending deletion on Ctrl+C. Report completed outputs and keep failed inputs.
 
 ## Capabilities

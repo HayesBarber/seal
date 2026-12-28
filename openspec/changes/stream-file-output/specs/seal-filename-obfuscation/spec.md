@@ -39,7 +39,7 @@ seal SHALL use verified filename metadata only within the current parent directo
 ## ADDED Requirements
 
 ### Requirement: Ordinary output names
-seal SHALL append .seal to the complete plaintext basename unless -o applies. Verified stored names SHALL take precedence on decryption. Both commands SHALL fail on a fixed name conflict without replacing either entry, even with --yes.
+seal SHALL append .seal to the complete plaintext basename unless -o applies. Verified stored names SHALL take precedence on decryption. Both commands SHALL fail on a fixed name conflict without replacing either entry, even with either -y or --yes.
 
 #### Scenario: Repeated suffix
 - **WHEN** a user encrypts plaintext archive.tar.gz.seal

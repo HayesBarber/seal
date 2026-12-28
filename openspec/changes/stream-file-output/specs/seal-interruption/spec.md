@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Controlled stop
-After password entry, seal SHALL stop on Ctrl+C, cancel pending deletions even with --yes and exit 130. Seal SHALL keep completed outputs.
+After password entry, seal SHALL stop on Ctrl+C, cancel pending deletions even with either -y or --yes and exit 130. Seal SHALL keep completed outputs.
 
 #### Scenario: Ctrl+C occurs during a password prompt
 - **WHEN** Ctrl+C occurs during a password prompt
@@ -29,7 +29,7 @@ After password entry, seal SHALL stop on Ctrl+C, cancel pending deletions even w
 seal SHALL clear the spinner and report partial totals on stderr after interruption following password entry.
 
 #### Scenario: Ctrl+C occurs during the second successful write in a tree of four eligible files
-- **WHEN** the user interrupts the second transfer before publication with --yes
+- **WHEN** the user interrupts the second transfer before publication with either -y or --yes
 - **THEN** seal counts one completed output and zero deletions and excludes unvisited files
 
 #### Scenario: a pending rename fails during interruption

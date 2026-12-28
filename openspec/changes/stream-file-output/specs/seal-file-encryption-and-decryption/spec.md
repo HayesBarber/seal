@@ -56,14 +56,14 @@ seal SHALL stream both operations with bounded file buffers and no fixed size li
 - **THEN** seal removes the temporary file, reports the failure and keeps the source without publishing a result
 
 ### Requirement: Source deletion
-seal SHALL ask once after processing if successful outputs exist, unless --yes gives consent. Both commands SHALL restrict deletion to successful sources and check identity, size and modification time immediately before each deletion.
+seal SHALL ask once after processing if successful outputs exist, unless -y or --yes gives consent. Both commands SHALL restrict deletion to successful sources and check identity, size and modification time immediately before each deletion.
 
 #### Scenario: Default answer
 - **WHEN** the user presses Enter or declines
 - **THEN** seal keeps both copies
 
 #### Scenario: Consent
-- **WHEN** the user confirms or supplies --yes
+- **WHEN** the user confirms or supplies -y or --yes
 - **THEN** seal deletes each eligible unchanged source after processing
 
 #### Scenario: Changed source
