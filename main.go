@@ -110,7 +110,7 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "Seal writes a separate file and asks once whether to delete successful sources. Press Enter to keep them. Use -y or --yes to delete them automatically. Encryption adds .seal unless you hide the name. Decryption restores a stored name, removes one .seal suffix or adds .decrypted. Ctrl+C stops processing."
+	const warning = "Seal writes a separate file. Press Enter to keep the source.\nUse -y or --yes to delete sources after successful processing."
 	root.Long = "Encrypt or decrypt files.\n\n" + warning
 	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt.seal"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
