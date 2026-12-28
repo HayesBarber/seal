@@ -216,23 +216,11 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	defer wipe()
 
 	var changed, skipped, failed int
-	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
-		if r.interruption() != nil {
-			return filepath.SkipAll
-		}
-		if err == nil && (entry.IsDir() || temporaryName.MatchString(entry.Name())) {
-			return nil
-		}
-		var skip string
-		if err == nil {
-			r.path = path
-			spin(true)
-			skip, err = process(r, prompt)
-			spin(false)
-		}
+	report := func(path, skip string, err error, records []result) {
+		spin(false)
 		switch {
 		case errors.Is(err, context.Canceled):
-			return filepath.SkipAll
+			return
 		case err != nil:
 			failed++
 			fmt.Fprintf(diagnostics, "%s: %v\n", path, err)
@@ -243,7 +231,28 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 			}
 		default:
 			changed++
+			*r.record = append(*r.record, records...)
 		}
+	}
+	err := filepath.WalkDir(r.path, func(path string, entry os.DirEntry, err error) error {
+		if r.interruption() != nil {
+			return filepath.SkipAll
+		}
+		if err == nil && (entry.IsDir() || temporaryName.MatchString(entry.Name())) {
+			return nil
+		}
+		var records []result
+		var skip string
+		if err == nil {
+			file := r
+			file.path = path
+			file.record = &records
+			spin(true)
+			skip, err = process(file, prompt)
+		} else {
+			spin(true)
+		}
+		report(path, skip, err, records)
 		return nil
 	})
 	if err != nil {
