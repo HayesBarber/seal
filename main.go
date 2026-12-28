@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -46,6 +47,8 @@ func (ops operations) execute(ctx context.Context, args []string, prompt promptF
 		return password, err
 	}
 	root := newRoot(func(r request) error {
+		var records []result
+		r.record = &records
 		r.ops = &ops
 		r.interrupt = &ctx
 		info, statErr := os.Lstat(r.path)
@@ -59,11 +62,11 @@ func (ops operations) execute(ctx context.Context, args []string, prompt promptF
 		prompt, wipe := oncePrompt(prompt)
 		defer wipe()
 		skip, err := process(r, prompt)
-		if errors.Is(err, context.Canceled) {
-			return err
-		}
+
 		changed, skipped, failed := 1, 0, 0
-		if err != nil {
+		if errors.Is(err, context.Canceled) {
+			changed = 0
+		} else if err != nil {
 			fmt.Fprintf(diagnostics, "%s: %v\n", r.path, err)
 			changed, failed = 0, 1
 		} else if skip != "" {
@@ -105,9 +108,9 @@ func main() {
 
 func newRoot(dispatch func(request) error) *cobra.Command {
 	root := &cobra.Command{Use: "seal", Short: "Encrypt or decrypt files"}
-	const warning = "Ctrl+C lets the current write and rename finish. A forced exit can cause data loss."
-	root.Long = "Encrypt or decrypt files up to 256 MiB each.\n\n" + warning
-	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt"
+	const warning = "Seal writes a separate file and keeps the source. Encryption adds .seal unless you hide the name. Decryption restores a stored name, removes one .seal suffix or adds .decrypted. Ctrl+C stops processing."
+	root.Long = "Encrypt or decrypt files.\n\n" + warning
+	root.Example = "  seal encrypt notes.txt\n  seal decrypt notes.txt.seal"
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		cmd.Println("Usage: seal encrypt|decrypt [flags] <path>\nUse --help for instructions.")
 		return nil
@@ -197,6 +200,8 @@ func spinner(out io.Writer, disabled bool) func(bool) {
 	}
 }
 
+var temporaryName = regexp.MustCompile(`^\.seal-tmp-[0-9a-f]{32}$`)
+
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	spin := spinner(diagnostics, r.noProgress)
 	read := prompt
@@ -213,7 +218,7 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 		if r.interruption() != nil {
 			return filepath.SkipAll
 		}
-		if err == nil && entry.IsDir() {
+		if err == nil && (entry.IsDir() || temporaryName.MatchString(entry.Name())) {
 			return nil
 		}
 		var skip string

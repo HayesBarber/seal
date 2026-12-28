@@ -145,7 +145,13 @@ func TestInterruptedRename(t *testing.T) {
 			var out, log bytes.Buffer
 			code := ops.execute(ctx, []string{"encrypt", "-o", path}, func(bool) ([]byte, error) { return []byte("pw"), nil }, &out, &log)
 			files, err := os.ReadDir(dir)
-			if code != 130 || err != nil || len(files) != 1 || files[0].Name() == "plain" || out.String() != files[0].Name()+"\n" || !strings.Contains(log.String(), "1 encrypted") {
+			if code != 130 || err != nil {
+				t.Fatal(code, err)
+			}
+			if step == "write" && (len(files) != 1 || files[0].Name() != "plain" || out.Len() != 0 || !strings.Contains(log.String(), "0 encrypted")) {
+				t.Fatal(files, log.String())
+			}
+			if step == "rename" && (len(files) != 2 || out.String() != files[0].Name()+"\n" || !strings.Contains(log.String(), "1 encrypted")) {
 				t.Fatal(code, out.String(), log.String(), err)
 			}
 		})
@@ -178,15 +184,18 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		writes := 0
 		ops := operations{
 			write: func(f *os.File, b []byte, off int64) (int, error) {
-				writes++
-				if writes == 2 {
+				if off == 0 {
+					writes++
+				}
+				if writes == 2 && !fail {
 					cancel()
 				}
 				return f.WriteAt(b, off)
 			},
 			rename: func(from, to string, flags uint32) error {
 				if fail && writes == 2 {
-					return os.ErrExist
+					cancel()
+					return os.ErrPermission
 				}
 				return unix.RenamexNp(from, to, flags)
 			},
@@ -199,10 +208,10 @@ func testInterruptedTree(t *testing.T, disabled bool) {
 		slave.Close()
 		data := <-output
 		log := string(data)
-		summary := "Interrupted. 2 encrypted, 0 skipped, 0 failed"
+		summary := "Interrupted. 1 encrypted, 0 skipped, 0 failed"
 		if fail {
 			summary = "Interrupted. 1 encrypted, 0 skipped, 1 failed"
-			if !strings.Contains(log, filepath.Join(dir, "b")+": contents encrypted, rename") {
+			if !strings.Contains(log, filepath.Join(dir, "b")+": publish") {
 				t.Fatal(log)
 			}
 		}
@@ -222,6 +231,15 @@ func TestDirectoryProgress(t *testing.T) {
 	}
 	for _, disabled := range []bool{false, true} {
 		for _, op := range []string{"encrypt", "decrypt"} {
+			if op == "decrypt" {
+				if err := os.Remove(filepath.Join(dir, "a")); err != nil {
+					t.Fatal(err)
+				}
+			} else if disabled {
+				if err := os.Remove(filepath.Join(dir, "a.seal")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			master, slave, err := pty.Open()
 			if err != nil {
 				t.Fatal(err)

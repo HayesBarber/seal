@@ -29,3 +29,22 @@ func TestCodec(t *testing.T) {
 		}
 	}
 }
+
+func encode(data, password []byte) ([]byte, error) { return encodeNamed(data, password, "") }
+func encodeNamed(data, password []byte, name string) ([]byte, error) {
+	var out bytes.Buffer
+	err := encryptStream(&out, bytes.NewReader(data), password, name)
+	return out.Bytes(), err
+}
+func decode(data, password []byte) ([]byte, error) {
+	b, _, err := decodeNamed(data, password)
+	return b, err
+}
+func decodeNamed(data, password []byte) ([]byte, string, error) {
+	var out bytes.Buffer
+	name, err := decryptStream(&out, bytes.NewReader(data), password)
+	if err != nil {
+		return nil, "", err
+	}
+	return out.Bytes(), name, nil
+}
