@@ -6,7 +6,7 @@ main.go shares the password across workers. codec.go creates a new scrypt recipi
 
 ## Goals / Non-Goals
 
-Keep independent file access, streaming, filename restoration and safe publication.
+Keep streaming, filename restoration and safe publication.
 
 ## Decisions
 
@@ -14,7 +14,6 @@ Keep independent file access, streaming, filename restoration and safe publicati
 - Write SEAL, a big-endian uint16 envelope length, the complete encrypted identity and an age X25519 payload. Limit the envelope to 4096 bytes before allocation. Keep the existing basename and content layout. Let age generate each file key.
 - Read exactly the declared envelope bytes. Validate the scrypt stanza and factor before derivation. Authenticate the complete identity and reject trailing data. Parse the payload header separately for size checks.
 - Cache identity results by exact envelope bytes for one command. Synchronize initialization per entry. Limit concurrent derivations with a single permit to control memory use. Release references after workers finish. Authenticate every payload before publication.
-- A separate key file would make recovery depend on another file. Lowering the work factor would reduce the cost of password guesses.
 
 ## Risks / Trade-offs
 

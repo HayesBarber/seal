@@ -7,7 +7,6 @@ Seal runs scrypt for each file. In a test with 55 small files, one calculation p
 ## What Changes
 
 - Run scrypt once when encryption starts on the first eligible file. Keep work factor 18.
-- Give each file a separate random key. Include the protected batch key in each file so users can open it independently.
 - Reuse the recovered batch key during recursive decryption.
 
 ## Capabilities
@@ -16,7 +15,6 @@ Seal runs scrypt for each file. In a test with 55 small files, one calculation p
 
 ### Modified Capabilities
 
-- `seal-file-encryption-and-decryption` — Specify the new format and independent file access.
 - `seal-recursive-processing` — Share key derivation across workers.
 
 ## Impact
