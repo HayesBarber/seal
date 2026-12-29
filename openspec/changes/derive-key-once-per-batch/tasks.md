@@ -6,7 +6,7 @@
 
 ## 2. Command state
 
-- [ ] 2.1 Pass command state through main.go and file.go. Share encryption setup and cache decryption results by envelope. Verify derivation counts for skipped files, single files, concurrent trees and mixed batches. Run go test -race ./... and verify error cleanup and interruption. Commit the changes with this checkbox.
+- [x] 2.1 Pass command state through main.go and file.go. Share encryption setup and cache decryption results by envelope. Verify derivation counts for skipped files, single files, concurrent trees and mixed batches. Run go test -race ./... and verify error cleanup and interruption. Commit the changes with this checkbox.
 
 ## 3. Performance
 

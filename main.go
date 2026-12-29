@@ -219,6 +219,7 @@ var temporaryName = regexp.MustCompile(`^\.seal-tmp-[0-9a-f]{32}$`)
 
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	spin := spinner(diagnostics, r.noProgress)
+	var keys *commandKeys
 	read := prompt
 	prompt, wipe := oncePrompt(func(encrypt bool) ([]byte, error) {
 		spin(false)
@@ -299,11 +300,14 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 			}
 			return filepath.SkipAll
 		}
+		if keys == nil {
+			keys = newCommandKeys(password)
+		}
 		active++
 		go func() {
 			done := outcome{path: path}
 			input.record = &done.records
-			done.err = input.transfer(password, file.renameFunc())
+			done.err = input.transfer(keys, file.renameFunc())
 			input.file.Close()
 			results <- done
 		}()

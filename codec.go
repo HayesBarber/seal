@@ -10,6 +10,7 @@ import (
 	"regexp"
 
 	"strings"
+	"sync"
 )
 
 const magic = "SEAL"
@@ -116,8 +117,40 @@ func newBatch(password []byte) (*batch, error) {
 	return &batch{buf.Bytes(), id.Recipient()}, nil
 }
 
-func encryptStream(out io.Writer, src io.Reader, password []byte, name string) error {
-	b, err := newBatch(password)
+type commandKeys struct {
+	batch    func() (*batch, error)
+	password []byte
+	mu       sync.Mutex
+	cache    map[string]identityResult
+}
+
+func newCommandKeys(password []byte) *commandKeys {
+	return &commandKeys{
+		password: password,
+		cache:    make(map[string]identityResult),
+		batch:    sync.OnceValues(func() (*batch, error) { return newBatch(password) }),
+	}
+}
+
+type identityResult struct {
+	key *age.X25519Identity
+	err error
+}
+
+func (keys *commandKeys) resolve(data []byte) (*age.X25519Identity, error) {
+	// Serialize scrypt to bound memory even when batches differ.
+	keys.mu.Lock()
+	defer keys.mu.Unlock()
+	entry, ok := keys.cache[string(data)]
+	if !ok {
+		entry.key, entry.err = unwrap(keys.password, data)
+		keys.cache[string(data)] = entry
+	}
+	return entry.key, entry.err
+}
+
+func (keys *commandKeys) encryptStream(out io.Writer, src io.Reader, name string) error {
+	b, err := keys.batch()
 	if err != nil {
 		return err
 	}
@@ -173,11 +206,8 @@ func unwrap(password, data []byte) (*age.X25519Identity, error) {
 	return key, nil
 }
 
-func decryptStream(out io.Writer, src io.Reader, password []byte) (string, error) {
-	return decryptPayload(out, src, func(data []byte) (*age.X25519Identity, error) { return unwrap(password, data) })
-}
+func (keys *commandKeys) decryptStream(out io.Writer, src io.Reader) (string, error) {
 
-func decryptPayload(out io.Writer, src io.Reader, resolve func([]byte) (*age.X25519Identity, error)) (string, error) {
 	var prefix [prefixSize]byte
 	if _, err := io.ReadFull(src, prefix[:]); err != nil {
 		return "", damaged
@@ -190,7 +220,7 @@ func decryptPayload(out io.Writer, src io.Reader, resolve func([]byte) (*age.X25
 	if _, err = io.ReadFull(src, data); err != nil || !validEnvelope(data) {
 		return "", damaged
 	}
-	key, err := resolve(data)
+	key, err := keys.resolve(data)
 	if err != nil {
 		return "", err
 	}
