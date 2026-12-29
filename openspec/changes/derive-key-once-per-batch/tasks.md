@@ -2,7 +2,7 @@
 
 ## 1. File format
 
-- [ ] 1.1 Implement batch envelope framing and streaming in codec.go. Verify size calculations, isolated recovery, obfuscated names, malformed lengths, version rejection and tamper detection with Go tests. Commit the changes with this checkbox.
+- [ ] 1.1 Implement batch envelope framing and streaming in codec.go. Verify size calculations, isolated recovery, obfuscated names, malformed lengths and tamper detection with Go tests. Commit the changes with this checkbox.
 
 ## 2. Command state
 

@@ -9,6 +9,6 @@ Seal SHALL give each file a fresh age file key and include the password-protecte
 - **WHEN** the user decrypts that file alone with the correct password in a new process
 - **THEN** Seal restores the original bytes and any protected basename without external key material
 
-#### Scenario: The input has an unsupported format marker or invalid header length
+#### Scenario: The input has an invalid envelope length
 - **WHEN** either command reads that input
 - **THEN** Seal reports failure, preserves the source and publishes no output
