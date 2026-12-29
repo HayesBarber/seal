@@ -10,4 +10,13 @@
 
 ## 3. Performance
 
-- [ ] 3.1 Update worker memory guidance and its help test. Compare three runs per build on copies of the same 55 files with four workers. Record elapsed times and verify byte equality after decryption. Run go test ./... and commit the results with this checkbox.
+- [x] 3.1 Update worker memory guidance and its help test. Compare three runs per build on copies of the same 55 files with four workers. Record elapsed times and verify byte equality after decryption. Run go test ./... and commit the results with this checkbox.
+
+### Local measurements
+
+Each run used four workers, automatic password input and a fresh copy of the 55 openspec files from 938c225. The timer included terminal setup. After each run, all 55 decrypted paths and file contents matched the input.
+
+| Build | Encryption (seconds) | Decryption (seconds) |
+| --- | --- | --- |
+| 9ecccca | 7.702, 6.917, 6.913 | 6.931, 6.914, 6.958 |
+| 34621b5 | 1.274, 0.861, 0.880 | 0.852, 0.889, 0.857 |

@@ -75,7 +75,7 @@ func TestHelp(t *testing.T) {
 			if op == "" {
 				expected = append(expected, "encrypt", "decrypt")
 			} else {
-				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner", "--jobs", "512 MiB", "default")
+				expected = append(expected, "--recursive", "--no-progress", "Hide the directory spinner", "--jobs", "256 MiB for scrypt per command", "default")
 			}
 			if err != nil || stderr.Len() != 0 || strings.Contains(out.String(), "--obfuscate") != (op == "encrypt") {
 				t.Fatalf("%v %q %q", err, out.String(), stderr.String())

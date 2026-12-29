@@ -151,7 +151,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 		}
 		cmd.Flags().BoolVarP(&r.yes, "yes", "y", false, "Delete successful sources after processing without confirmation")
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
-		cmd.Flags().StringVar(&jobs, "jobs", strconv.Itoa(defaultJobs), "Maximum concurrent transfers per tree. Allow about 512 MiB per job. Use 1 for sequential processing.")
+		cmd.Flags().StringVar(&jobs, "jobs", strconv.Itoa(defaultJobs), "Maximum concurrent transfers per tree. Allow about 256 MiB for scrypt per command plus file buffers per job. Use 1 for sequential processing.")
 		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
