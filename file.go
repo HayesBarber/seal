@@ -109,7 +109,7 @@ func selectInput(r request, f *os.File) (os.FileInfo, string, error) {
 		return nil, "ordinary plaintext", nil
 	}
 	if sealed {
-		var header [512]byte
+		var header [prefixSize + maxEnvelope + 512]byte
 		n, e := f.ReadAt(header[:], 0)
 		if e != nil && e != io.EOF {
 			return nil, "", e

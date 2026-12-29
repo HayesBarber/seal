@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 )
 
@@ -11,6 +12,19 @@ func TestCodec(t *testing.T) {
 		b, e := encode(input, p)
 		if e != nil {
 			t.Fatal(e)
+		}
+		if n, err := originalSize(b); err != nil || n != len(input) {
+			t.Fatal(n, err)
+		}
+		for _, length := range []uint16{0, 1, 4097, 65535} {
+			bad := bytes.Clone(b)
+			binary.BigEndian.PutUint16(bad[len(magic):], length)
+			if _, err := originalSize(bad); err != damaged {
+				t.Fatal(length, err)
+			}
+			if _, err := decode(bad, p); err != damaged {
+				t.Fatal(length, err)
+			}
 		}
 		got, e := decode(b, p)
 		if e != nil || !bytes.Equal(got, input) {

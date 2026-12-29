@@ -12,7 +12,9 @@ import (
 	"strings"
 )
 
-const magic = "SEAL\x01"
+const magic = "SEAL"
+const maxEnvelope = 4096
+const prefixSize = len(magic) + 2
 const chunk = 65536
 
 var damaged = errors.New("Incorrect password or damaged file.")
@@ -21,6 +23,32 @@ var envelope = regexp.MustCompile(`^age-encryption.org/v1
 [A-Za-z0-9+/]{43}
 --- [A-Za-z0-9+/]{43}
 `)
+
+var payloadHeader = regexp.MustCompile(`^age-encryption.org/v1
+-> X25519 [A-Za-z0-9+/]{43}
+[A-Za-z0-9+/]{43}
+--- [A-Za-z0-9+/]{43}
+`)
+
+func envelopeSize(prefix []byte) (int, error) {
+	if len(prefix) < prefixSize || string(prefix[:len(magic)]) != magic {
+		return 0, damaged
+	}
+	n := int(binary.BigEndian.Uint16(prefix[len(magic):]))
+	if n == 0 || n > maxEnvelope {
+		return 0, damaged
+	}
+	return n, nil
+}
+
+func validEnvelope(data []byte) bool {
+	match := envelope.FindIndex(data)
+	if match == nil || len(data) != match[1]+16+74+16 {
+		return false
+	}
+	header, err := age.ExtractHeader(bytes.NewReader(data))
+	return err == nil && bytes.Equal(header, data[:match[1]])
+}
 
 func originalSize(data []byte) (int, error) {
 	n, err := inspect(data, int64(len(data)))
@@ -31,11 +59,12 @@ func inspect(data []byte, total int64) (int64, error) {
 	if !bytes.HasPrefix(data, []byte("SEAL")) {
 		return total, nil
 	}
-	if !bytes.HasPrefix(data, []byte(magic)) {
+	n, err := envelopeSize(data)
+	if err != nil || len(data) < prefixSize+n || !validEnvelope(data[prefixSize:prefixSize+n]) {
 		return 0, damaged
 	}
-	body := data[len(magic):]
-	match := envelope.FindIndex(body)
+	body := data[prefixSize+n:]
+	match := payloadHeader.FindIndex(body)
 	if match == nil {
 		return 0, damaged
 	}
@@ -43,7 +72,7 @@ func inspect(data []byte, total int64) (int64, error) {
 	if err != nil || !bytes.Equal(header, body[:match[1]]) {
 		return 0, damaged
 	}
-	payload := total - int64(len(magic)+len(header)) - 16 // Exclude the age nonce.
+	payload := total - int64(prefixSize+n+len(header)) - 16 // Exclude the age nonce.
 	if payload < 18 {
 		return 0, damaged
 	}
@@ -54,16 +83,56 @@ func inspect(data []byte, total int64) (int64, error) {
 	return payload - tags*16 - 2, nil
 }
 
-func encryptStream(out io.Writer, src io.Reader, password []byte, name string) error {
+type batch struct {
+	envelope  []byte
+	recipient *age.X25519Recipient
+}
+
+func newBatch(password []byte) (*batch, error) {
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+
 	recipient, err := age.NewScryptRecipient(string(password))
+	if err != nil {
+		return nil, err
+	}
+	recipient.SetWorkFactor(18)
+	wrap, err := age.Encrypt(&buf, recipient)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = io.WriteString(wrap, id.String()); err != nil {
+		return nil, err
+	}
+	if err = wrap.Close(); err != nil {
+		return nil, err
+	}
+	if !validEnvelope(buf.Bytes()) {
+		return nil, damaged
+	}
+	return &batch{buf.Bytes(), id.Recipient()}, nil
+}
+
+func encryptStream(out io.Writer, src io.Reader, password []byte, name string) error {
+	b, err := newBatch(password)
 	if err != nil {
 		return err
 	}
-	recipient.SetWorkFactor(18)
-	if _, err = io.WriteString(out, magic); err != nil {
+	return b.encrypt(out, src, name)
+}
+
+func (b *batch) encrypt(out io.Writer, src io.Reader, name string) error {
+	prefix := binary.BigEndian.AppendUint16([]byte(magic), uint16(len(b.envelope)))
+	if _, err := out.Write(prefix); err != nil {
 		return err
 	}
-	w, err := age.Encrypt(out, recipient)
+	if _, err := out.Write(b.envelope); err != nil {
+		return err
+	}
+	w, err := age.Encrypt(out, b.recipient)
 	if err != nil {
 		return err
 	}
@@ -82,17 +151,50 @@ func encryptStream(out io.Writer, src io.Reader, password []byte, name string) e
 	return nil
 }
 
+func unwrap(password, data []byte) (*age.X25519Identity, error) {
+	id, err := age.NewScryptIdentity(string(password))
+	if err != nil {
+		return nil, err
+	}
+	id.SetMaxWorkFactor(18)
+	r, err := age.Decrypt(bytes.NewReader(data), id)
+	if err != nil {
+		return nil, damaged
+	}
+	secret, err := io.ReadAll(r)
+	defer clear(secret)
+	if err != nil {
+		return nil, damaged
+	}
+	key, err := age.ParseX25519Identity(string(secret))
+	if err != nil {
+		return nil, damaged
+	}
+	return key, nil
+}
+
 func decryptStream(out io.Writer, src io.Reader, password []byte) (string, error) {
-	var prefix [len(magic)]byte
-	if _, err := io.ReadFull(src, prefix[:]); err != nil || string(prefix[:]) != magic {
+	return decryptPayload(out, src, func(data []byte) (*age.X25519Identity, error) { return unwrap(password, data) })
+}
+
+func decryptPayload(out io.Writer, src io.Reader, resolve func([]byte) (*age.X25519Identity, error)) (string, error) {
+	var prefix [prefixSize]byte
+	if _, err := io.ReadFull(src, prefix[:]); err != nil {
 		return "", damaged
 	}
-	id, err := age.NewScryptIdentity(string(password))
+	n, err := envelopeSize(prefix[:])
 	if err != nil {
 		return "", damaged
 	}
-	id.SetMaxWorkFactor(18)
-	r, err := age.Decrypt(src, id)
+	data := make([]byte, n)
+	if _, err = io.ReadFull(src, data); err != nil || !validEnvelope(data) {
+		return "", damaged
+	}
+	key, err := resolve(data)
+	if err != nil {
+		return "", err
+	}
+	r, err := age.Decrypt(src, key)
 	if err != nil {
 		return "", damaged
 	}
