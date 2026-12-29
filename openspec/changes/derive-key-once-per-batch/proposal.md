@@ -9,7 +9,7 @@ Seal runs scrypt for each file. In a test with 55 small files, one calculation p
 - Run scrypt once when encryption starts on the first eligible file. Keep work factor 18.
 - Give each file a separate random key. Include the protected batch key in each file so users can open it independently.
 - Reuse the recovered batch key during recursive decryption.
-- **BREAKING** Use format version 2. Users must decrypt version 1 files with the old executable before they upgrade.
+- **BREAKING** Replace the pre-release file format. Seal will reject files from earlier builds and preserve them on disk.
 
 ## Capabilities
 
