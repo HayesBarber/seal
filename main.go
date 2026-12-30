@@ -151,7 +151,7 @@ func newRoot(dispatch func(request) error) *cobra.Command {
 		}
 		cmd.Flags().BoolVarP(&r.yes, "yes", "y", false, "Delete successful sources after processing without confirmation")
 		cmd.Flags().BoolVarP(&r.recursive, "recursive", "r", false, "Process all files, including hidden files and directories such as .git")
-		cmd.Flags().StringVar(&jobs, "jobs", strconv.Itoa(defaultJobs), "Maximum concurrent transfers per tree. Allow about 512 MiB per job. Use 1 for sequential processing.")
+		cmd.Flags().StringVar(&jobs, "jobs", strconv.Itoa(defaultJobs), "Maximum concurrent transfers per tree. Allow about 256 MiB for scrypt per command plus file buffers per job. Use 1 for sequential processing.")
 		cmd.Flags().BoolVar(&r.noProgress, "no-progress", false, "Hide the directory spinner")
 		if operation == "encrypt" {
 			cmd.Flags().BoolVarP(&r.obfuscate, "obfuscate", "o", false, "Hide the filename")
@@ -219,6 +219,7 @@ var temporaryName = regexp.MustCompile(`^\.seal-tmp-[0-9a-f]{32}$`)
 
 func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 	spin := spinner(diagnostics, r.noProgress)
+	var keys *commandKeys
 	read := prompt
 	prompt, wipe := oncePrompt(func(encrypt bool) ([]byte, error) {
 		spin(false)
@@ -299,11 +300,14 @@ func walk(r request, prompt promptFunc, diagnostics io.Writer) error {
 			}
 			return filepath.SkipAll
 		}
+		if keys == nil {
+			keys = newCommandKeys(password)
+		}
 		active++
 		go func() {
 			done := outcome{path: path}
 			input.record = &done.records
-			done.err = input.transfer(password, file.renameFunc())
+			done.err = input.transfer(keys, file.renameFunc())
 			input.file.Close()
 			results <- done
 		}()

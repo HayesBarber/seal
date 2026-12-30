@@ -62,7 +62,7 @@ func processFile(r request, prompt promptFunc, rename func(string, string, uint3
 	if err != nil {
 		return "", err
 	}
-	return "", input.transfer(password, rename)
+	return "", input.transfer(newCommandKeys(password), rename)
 }
 
 type preparedInput struct {
@@ -109,7 +109,7 @@ func selectInput(r request, f *os.File) (os.FileInfo, string, error) {
 		return nil, "ordinary plaintext", nil
 	}
 	if sealed {
-		var header [512]byte
+		var header [prefixSize + maxEnvelope + 512]byte
 		n, e := f.ReadAt(header[:], 0)
 		if e != nil && e != io.EOF {
 			return nil, "", e
@@ -127,7 +127,7 @@ func selectInput(r request, f *os.File) (os.FileInfo, string, error) {
 	return info, "", nil
 }
 
-func (input *preparedInput) transfer(password []byte, rename func(string, string, uint32) error) (err error) {
+func (input *preparedInput) transfer(keys *commandKeys, rename func(string, string, uint32) error) (err error) {
 	r, f, info := input.request, input.file, input.info
 	encrypt := r.operation == "encrypt"
 	if err = r.interruption(); err != nil {
@@ -156,9 +156,9 @@ func (input *preparedInput) transfer(password []byte, rename func(string, string
 		if r.obfuscate {
 			name = filepath.Base(r.path)
 		}
-		err = encryptStream(writer, io.LimitReader(f, info.Size()), password, name)
+		err = keys.encryptStream(writer, io.LimitReader(f, info.Size()), name)
 	} else {
-		name, err = decryptStream(writer, f, password)
+		name, err = keys.decryptStream(writer, f)
 	}
 	if err != nil {
 		return err
