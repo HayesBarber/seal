@@ -42,7 +42,7 @@ Seal SHALL write H, then a two-byte unsigned big-endian length L, then metadata 
 
 ### Requirement: Private metadata
 
-Seal SHALL authenticate record zero before parsing it. Its plaintext SHALL be a UTF-8 JSON object with unique fields followed by spaces to the nearest multiple of 64 bytes at or above the JSON length. L SHALL be 64 through 4096 and divisible by 64. Writers SHALL reject larger metadata. Readers SHALL reject invalid lengths before allocation.
+Seal SHALL authenticate record zero before parsing it. Its plaintext SHALL be a UTF-8 JSON object with unique fields. Writers SHALL end the record at the closing brace. L SHALL equal the JSON byte count and be in the range 1 through 4096. Writers SHALL reject larger metadata. Readers SHALL reject invalid lengths before allocation.
 
 #### Scenario: Oversized record
 - **WHEN** L is 4097
