@@ -8,7 +8,7 @@ The Zig branch builds the root command. The codec will accept streams, a basenam
 
 **Goals:** Support independent decryption, bounded streaming and private filenames.
 
-**Non-Goals:** Restore permissions, read Go files or define command flags.
+**Non-Goals:** Restore permissions or define command flags.
 
 ## Decisions
 
@@ -17,6 +17,33 @@ Use src/codec/format.zig for framing and src/codec/crypto.zig for Zig standard l
 Read the public header through LF with a bounded reader. Preserve the original bytes for authentication. Include the metadata length in the same authenticated data. This allows a sequential reader to locate the first data record without a seek.
 
 Encode basename bytes in Base64 to preserve non-UTF-8 paths. The authenticated size determines the final record length. Even an empty file has a metadata tag.
+
+## File layout
+
+Read from top to bottom. Each tag occupies 16 bytes.
+
+```text
+┌──────────────────────────────────────────────┐
+│ Public JSON header + LF          ≤ 4096 bytes│
+│ format, version, salt, nonce_prefix          │
+├──────────────────────────────────────────────┤
+│ Metadata length                       2 bytes│
+├──────────────────────────────────────────────┤
+│ Record 0 · Encrypted metadata    1–4096 bytes│
+│ Authentication tag                   16 bytes│
+├──────────────────────────────────────────────┤
+│ Record 1 · Encrypted data       1–65536 bytes│
+│ Authentication tag                   16 bytes│
+├──────────────────────────────────────────────┤
+│ Repeat data and tag for each remaining chunk │
+└──────────────────────────────────────────────┘
+```
+
+An empty file ends after the metadata tag. Each full data record contains 65536 ciphertext bytes before its tag.
+
+The two-byte unsigned field can represent values up to 65535. Version 1 limits metadata to 4096 bytes. The reader excludes the tag from this count.
+
+## Example
 
 For a 65537-byte file with metadata `{"filename":"YQ==","size":65537}` (32 bytes), the layout is as follows. Offsets start immediately after LF.
 

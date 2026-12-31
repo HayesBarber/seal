@@ -10,7 +10,7 @@ Seal needs a stable file format before the Zig commands can write user files. A 
 - Derive one symmetric key per batch with scrypt. Use XChaCha20-Poly1305 for each record.
 - Keep the last data record short.
 - Require independent test vectors and failure tests before the CLI uses the format.
-- Exclude Go file compatibility, password prompts, file replacement and directory traversal.
+- Exclude password prompts, file replacement and directory traversal.
 
 ## Capabilities
 
