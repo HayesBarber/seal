@@ -170,3 +170,32 @@ test "authenticate each record and require exact EOF" {
     storage[bytes.len] = 0;
     try testing.expectError(error.TrailingData, readExample(&batch, storage[0 .. bytes.len + 1], &output));
 }
+
+test "Seal v1 matches libsodium 1.0.22 in both directions" {
+    // crypto_pwhash_scryptsalsa208sha256_ll("seal", zero salt, 262144, 8, 1)
+    // crypto_aead_xchacha20poly1305_ietf_encrypt with prefix 0x01 repeated 16 times.
+    // Record 0: {"filename":"YQ==","size":5}. Record 1: hello.
+    const line = "{\"format\":\"SEAL\",\"version\":1,\"salt\":\"AAAAAAAAAAAAAAAAAAAAAA==\",\"nonce_prefix\":\"AQEBAQEBAQEBAQEBAQEBAQ==\"}\n\x00\x1c";
+    const hex = "12b2933097560be77835ba17dab7ed4ef04430bc57c289e42ed2b37c1014d82a747f98e2152532c80a242628" ++
+        "e5483db5e7301de223d5656292141bfdb7884ecb90";
+    var expected: [line.len + hex.len / 2]u8 = undefined;
+    @memcpy(expected[0..line.len], line);
+    _ = try std.fmt.hexToBytes(expected[line.len..], hex);
+
+    var batch = crypto.Batch.init(testing.allocator, testing.io, "seal");
+    defer batch.deinit();
+    var source = Reader.fixed(&expected);
+    var name: [format.limit]u8 = undefined;
+    var plain: [5]u8 = undefined;
+    var output = Writer.fixed(&plain);
+    const meta = try decrypt(&batch, &source, &output, &name);
+    try testing.expectEqualStrings("a", meta.filename);
+    try testing.expectEqual(5, meta.size);
+    try testing.expectEqualStrings("hello", output.buffered());
+
+    var input = Reader.fixed("hello");
+    var bytes: [expected.len]u8 = undefined;
+    var writer = Writer.fixed(&bytes);
+    try writeStream(&batch, &input, &writer, meta, .{ .salt = @splat(0), .nonce_prefix = @splat(1) });
+    try testing.expectEqualSlices(u8, &expected, writer.buffered());
+}

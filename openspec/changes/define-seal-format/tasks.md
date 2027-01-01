@@ -12,4 +12,4 @@
 
 ## 3. Compatibility checks
 
-- [ ] 3.1 Add a fixed fixture from an independent implementation. Record the inputs, tool version and expected bytes. Verify both directions. Run zig fmt --check src, zig build and zig build test. Commit with this checkbox update.
+- [x] 3.1 Add a fixed fixture from an independent implementation. Record the inputs, tool version and expected bytes. Verify both directions. Run zig fmt --check src, zig build and zig build test. Commit with this checkbox update.
