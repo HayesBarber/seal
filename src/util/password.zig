@@ -84,7 +84,10 @@ pub const Password = struct {
                 return error.PromptFailed;
             }
             const count = std.c.read(fd, self.bytes[self.len..].ptr, 1);
-            if (count != 1) return error.PromptFailed;
+            if (count != 1) {
+                try checkInterrupt();
+                return error.PromptFailed;
+            }
             if (self.bytes[self.len] == '\n') break;
             self.len += 1;
             if (self.len == self.bytes.len) return error.PasswordTooLong;
