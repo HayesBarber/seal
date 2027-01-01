@@ -28,7 +28,20 @@ Seal SHALL read a nonempty password from the controlling terminal with echo off.
 
 ### Requirement: Encrypt one file
 
-Seal SHALL write a Seal version 1 file in the source directory with a random basename. It SHALL store the original basename bytes and plaintext byte count in private metadata. Seal SHALL keep the source at its original path on success and failure.
+Seal SHALL write a version 1 file in the source directory. By default, Seal SHALL append `.seal` to the full basename. With `-o`, Seal SHALL use a random basename followed by `.seal`. It SHALL store the original basename bytes and plaintext byte count in private metadata. Seal SHALL keep the source at its original path on success and failure.
+
+#### Scenario: Preserve the original extension
+- **WHEN** a user runs `seal encrypt notes.txt` and notes.txt.seal is available
+- **THEN** Seal creates notes.txt.seal and keeps notes.txt
+
+#### Scenario: Obfuscate the basename
+- **WHEN** a user runs `seal encrypt -o notes.txt`
+- **THEN** Seal creates a file with 32 random lowercase hexadecimal digits followed by `.seal`
+- **AND** the private metadata contains the original basename notes.txt
+
+#### Scenario: Default output exists
+- **WHEN** a user runs `seal encrypt notes.txt` and notes.txt.seal exists
+- **THEN** Seal reports a conflict and leaves both files in place without creating another copy
 
 #### Scenario: Empty file
 - **WHEN** a user encrypts an empty file
