@@ -12,5 +12,5 @@
 
 ## 3. Command interface
 
-- [ ] 3.1 Register both ZLI commands and add inline tests for help, the encryption-only -o flag, operand counts, output paths and exit status. Run zig build test and commit with this checkbox update.
+- [x] 3.1 Register both ZLI commands and add inline tests for help, the encryption-only -o flag, operand counts, output paths and exit status. Run zig build test and commit with this checkbox update.
 - [ ] 3.2 Exercise the executable in a temporary directory. Test a restore conflict and a round trip in a second directory. Check wrong passwords, trailing bytes and interruptions. Verify source contents after each case. Run zig fmt --check src, zig build and zig build test. Commit with this checkbox update.
