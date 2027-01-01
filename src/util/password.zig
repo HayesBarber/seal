@@ -21,6 +21,7 @@ pub const Interrupts = struct {
     }
 
     pub fn restore(self: *const Interrupts) void {
+        defer interrupted.store(false, .monotonic);
         for (signals, 0..) |sig, i| posix.sigaction(sig, &self.previous[i], null);
     }
 };
