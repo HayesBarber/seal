@@ -43,37 +43,68 @@ pub const Password = struct {
         const fd = posix.openat(std.c.AT.FDCWD, "/dev/tty", .{ .ACCMODE = .RDWR, .CLOEXEC = true, .NOCTTY = true }, 0) catch return error.NoControllingTerminal;
         const tty: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
         defer tty.close(io);
-        try self.prompt(fd, confirm);
+        var terminal: Terminal = .{ .fd = fd };
+        try self.prompt(&terminal, confirm);
     }
 
-    fn prompt(self: *Password, fd: c_int, confirm: bool) !void {
+    fn prompt(self: *Password, terminal: anytype, confirm: bool) !void {
         errdefer self.clear();
-        const saved = try posix.tcgetattr(fd);
-        var hidden = saved;
-        hidden.lflag.ECHO = false;
-        hidden.lflag.ECHONL = false;
-        try posix.tcsetattr(fd, .NOW, hidden);
-        const result = self.collect(fd, confirm);
-        try posix.tcsetattr(fd, .NOW, saved);
+        const saved = try terminal.hideEcho();
+        const result = self.collect(terminal, confirm);
+        try terminal.restore(saved);
         try result;
     }
 
-    fn collect(self: *Password, fd: c_int, confirm: bool) !void {
+    fn collect(self: *Password, terminal: anytype, confirm: bool) !void {
         self.len = 0;
-        try self.line(fd, "Password: ");
+        try self.line(terminal, "Password: ");
         if (confirm) {
             var repeat: Password = .{};
             defer repeat.clear();
-            try repeat.line(fd, "Confirm password: ");
+            try repeat.line(terminal, "Confirm password: ");
             if (!std.mem.eql(u8, self.bytes[0..self.len], repeat.bytes[0..repeat.len])) return error.PasswordMismatch;
         }
     }
 
-    fn line(self: *Password, fd: c_int, message: []const u8) !void {
+    fn line(self: *Password, terminal: anytype, message: []const u8) !void {
         try checkInterrupt();
-        if (std.c.write(fd, message.ptr, message.len) != message.len) return error.PromptFailed;
-        defer _ = std.c.write(fd, "\n", 1);
-        var fds = [_]std.c.pollfd{.{ .fd = fd, .events = std.c.POLL.IN, .revents = 0 }};
+        try terminal.write(message);
+        defer terminal.write("\n") catch {};
+        while (self.len < self.bytes.len) {
+            const byte = try terminal.readByte();
+            if (byte == '\n') {
+                if (self.len == 0) return error.EmptyPassword;
+                return;
+            }
+            self.bytes[self.len] = byte;
+            self.len += 1;
+        }
+        return error.PasswordTooLong;
+    }
+};
+
+const Terminal = struct {
+    fd: c_int,
+
+    fn hideEcho(self: Terminal) !posix.termios {
+        const saved = try posix.tcgetattr(self.fd);
+        var hidden = saved;
+        hidden.lflag.ECHO = false;
+        hidden.lflag.ECHONL = false;
+        try posix.tcsetattr(self.fd, .NOW, hidden);
+        return saved;
+    }
+
+    fn restore(self: Terminal, saved: posix.termios) !void {
+        try posix.tcsetattr(self.fd, .NOW, saved);
+    }
+
+    fn write(self: Terminal, message: []const u8) !void {
+        if (std.c.write(self.fd, message.ptr, message.len) != message.len) return error.PromptFailed;
+    }
+
+    fn readByte(self: Terminal) !u8 {
+        var fds = [_]std.c.pollfd{.{ .fd = self.fd, .events = std.c.POLL.IN, .revents = 0 }};
         while (true) {
             try checkInterrupt();
             // A timeout also catches a signal delivered just before poll.
@@ -83,38 +114,55 @@ pub const Password = struct {
                 try checkInterrupt();
                 return error.PromptFailed;
             }
-            const count = std.c.read(fd, self.bytes[self.len..].ptr, 1);
-            if (count != 1) {
+            var byte: [1]u8 = undefined;
+            defer std.crypto.secureZero(u8, &byte);
+            if (std.c.read(self.fd, &byte, 1) != 1) {
                 try checkInterrupt();
                 return error.PromptFailed;
             }
-            if (self.bytes[self.len] == '\n') break;
-            self.len += 1;
-            if (self.len == self.bytes.len) return error.PasswordTooLong;
+            return byte[0];
         }
-        if (self.len == 0) return error.EmptyPassword;
     }
 };
 
-extern "c" fn openpty(master: *c_int, slave: *c_int, name: ?[*]u8, term: ?*std.c.termios, size: ?*anyopaque) c_int;
+test "password prompts preserve spaces and restore echo after success or failure" {
+    const FakeTerminal = struct {
+        echo: bool = true,
+        input: []const u8,
 
-test "terminal preserves spaces, checks confirmation and restores echo" {
-    var master: c_int = undefined;
-    var slave: c_int = undefined;
-    try testing.expectEqual(0, openpty(&master, &slave, null, null, null));
-    defer _ = std.c.close(master);
-    defer _ = std.c.close(slave);
-    const saved = try posix.tcgetattr(slave);
+        fn hideEcho(self: *@This()) !bool {
+            const saved = self.echo;
+            self.echo = false;
+            return saved;
+        }
+
+        fn restore(self: *@This(), saved: bool) !void {
+            self.echo = saved;
+        }
+
+        fn write(self: *@This(), _: []const u8) !void {
+            try testing.expect(!self.echo);
+        }
+
+        fn readByte(self: *@This()) !u8 {
+            try testing.expect(!self.echo);
+            if (self.input.len == 0) return error.Interrupted;
+            defer self.input = self.input[1..];
+            return self.input[0];
+        }
+    };
+
+    var terminal = FakeTerminal{ .input = " a \n a \na\nb\n\npartial" };
     var password: Password = .{};
     defer password.clear();
-    const input = " a \n a \na\nb\n\n";
-    try testing.expectEqual(@as(isize, input.len), std.c.write(master, input, input.len));
-    try password.prompt(slave, true);
+    try password.prompt(&terminal, true);
     try testing.expectEqualStrings(" a ", password.bytes[0..password.len]);
-    try testing.expectError(error.PasswordMismatch, password.prompt(slave, true));
-    try testing.expectError(error.EmptyPassword, password.prompt(slave, false));
-    interrupted.store(true, .monotonic);
-    defer interrupted.store(false, .monotonic);
-    try testing.expectError(error.Interrupted, password.prompt(slave, false));
-    try testing.expectEqual(saved.lflag.ECHO, (try posix.tcgetattr(slave)).lflag.ECHO);
+    try testing.expect(terminal.echo);
+    try testing.expectError(error.PasswordMismatch, password.prompt(&terminal, true));
+    try testing.expect(terminal.echo);
+    try testing.expectError(error.EmptyPassword, password.prompt(&terminal, false));
+    try testing.expect(terminal.echo);
+    try testing.expectError(error.Interrupted, password.prompt(&terminal, false));
+    try testing.expect(terminal.echo);
+    try testing.expectEqual(0, password.len);
 }

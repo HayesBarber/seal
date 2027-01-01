@@ -1,6 +1,9 @@
 const std = @import("std");
 const zli = @import("zli");
 
+const encrypt = @import("encrypt.zig");
+const decrypt = @import("decrypt.zig");
+
 pub fn run(init: std.process.Init) !void {
     var output: [1024]u8 = undefined;
     var input: [1024]u8 = undefined;
@@ -26,8 +29,8 @@ fn command(options: zli.InitOptions) !*zli.Command {
         .name = "seal",
         .description = "Encrypt and decrypt files",
     }, showHelp);
-    try root.addCommand(try @import("encrypt.zig").command(options));
-    try root.addCommand(try @import("decrypt.zig").command(options));
+    try root.addCommand(try encrypt.command(options));
+    try root.addCommand(try decrypt.command(options));
     return root;
 }
 
