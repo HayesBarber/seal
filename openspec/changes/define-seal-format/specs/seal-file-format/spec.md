@@ -34,27 +34,29 @@ Seal SHALL use a cryptographic random source for each fresh batch salt and file 
 
 ### Requirement: Authenticated records
 
-Seal SHALL write the public header, then a two-byte unsigned big-endian metadata length, then metadata record zero, then data records starting at one. Exclude the tag from the metadata length. Each record SHALL contain XChaCha20-Poly1305 ciphertext followed by its 16-byte tag. Seal SHALL append the unsigned 64-bit big-endian record index to the decoded prefix to form the nonce. Each record SHALL use the exact public header bytes including LF followed by the two length bytes as associated data.
+Seal SHALL write the public header, a two-byte unsigned big-endian private metadata length, record 0 (private metadata) and data records starting at 1. Exclude the tag from the length. Each record SHALL contain XChaCha20-Poly1305 ciphertext followed by its 16-byte tag. Seal SHALL append the unsigned 64-bit big-endian record index to the decoded prefix to form the nonce. Each record SHALL use the exact public header bytes including LF followed by the two length bytes as associated data.
 
-#### Scenario: Record order changes
-- **WHEN** a reader receives two full data records in reverse order
-- **THEN** verification fails at the first displaced record
+#### Scenario: Two data records change places
+- **GIVEN** record 0 contains private metadata and records 1 and 2 each contain 65536 bytes of encrypted file data plus a tag
+- **WHEN** someone swaps records 1 and 2 with their tags
+- **THEN** the reader uses index 1 to check the tag that Seal created with index 2
+- **AND** the reader rejects the file before it releases any file data
 
 ### Requirement: Private metadata
 
-Seal SHALL authenticate record zero before parsing it. Its plaintext SHALL be a UTF-8 JSON object with unique fields. Writers SHALL end the record at the closing brace. The metadata length SHALL equal the JSON byte count and be in the range 1 through 4096. Writers SHALL reject larger metadata. Readers SHALL reject invalid lengths before allocation.
+Seal SHALL authenticate record zero before parsing it. Its plaintext SHALL be a UTF-8 JSON object with unique fields. Writers SHALL end the record at the closing brace. The private metadata length SHALL equal the JSON byte count and be in the range 1 through 4096. Writers SHALL reject larger metadata. Readers SHALL reject invalid lengths before allocation.
 
 #### Scenario: Oversized record
-- **WHEN** the metadata length is 4097
+- **WHEN** the private metadata length is 4097
 - **THEN** the reader rejects the record before reading its payload
 
-### Requirement: Metadata fields
+### Requirement: Private metadata fields
 
 The required fields SHALL be filename (standard padded Base64 of the original basename bytes) and size (unsigned decimal integer in the u64 range, in plaintext bytes). Readers SHALL reject empty names, NUL, slash, dot and double dot after decoding. Readers SHALL ignore additional authenticated fields.
 
 #### Scenario: Empty input
 - **WHEN** size is zero
-- **THEN** the file ends immediately after the metadata tag
+- **THEN** the file ends immediately after the private metadata tag
 
 ### Requirement: Exact stream length
 
