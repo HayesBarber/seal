@@ -1,4 +1,5 @@
 const zli = @import("zli");
+const single_file = @import("single_file.zig");
 
 pub fn command(options: zli.InitOptions) !*zli.Command {
     const cmd = try zli.Command.init(options, .{
@@ -10,5 +11,5 @@ pub fn command(options: zli.InitOptions) !*zli.Command {
 }
 
 fn run(ctx: zli.CommandContext) !void {
-    try @import("root.zig").runFile(ctx, .decrypt);
+    try single_file.run(ctx, .decrypt);
 }

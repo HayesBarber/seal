@@ -1,4 +1,5 @@
 const zli = @import("zli");
+const single_file = @import("single_file.zig");
 
 pub fn command(options: zli.InitOptions) !*zli.Command {
     const cmd = try zli.Command.init(options, .{
@@ -17,5 +18,5 @@ pub fn command(options: zli.InitOptions) !*zli.Command {
 }
 
 fn run(ctx: zli.CommandContext) !void {
-    try @import("root.zig").runFile(ctx, if (ctx.flag("obfuscate", bool)) .obfuscate else .encrypt);
+    try single_file.run(ctx, if (ctx.flag("obfuscate", bool)) .obfuscate else .encrypt);
 }
