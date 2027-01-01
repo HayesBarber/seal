@@ -3,7 +3,7 @@
 ## 1. Input and terminal
 
 - [x] 1.1 Add file selection and source snapshots in src/files/transfer.zig. Test directories, symlinks, FIFOs and source replacement. Run zig build test and commit with this checkbox update.
-- [ ] 1.2 Add password entry in src/util/password.zig. Use a pseudo-terminal to check echo, confirmation, empty passwords, cancellation and terminal restoration. Run zig build test and commit with this checkbox update.
+- [x] 1.2 Add password entry in src/util/password.zig. Use a pseudo-terminal to check echo, confirmation, empty passwords, cancellation and terminal restoration. Run zig build test and commit with this checkbox update.
 
 ## 2. File transfer
 
