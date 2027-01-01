@@ -39,7 +39,8 @@ Seal SHALL write the public header, a two-byte unsigned big-endian private metad
 #### Scenario: Two data records change places
 - **GIVEN** record 0 contains private metadata and records 1 and 2 each contain 65536 bytes of encrypted file data plus a tag
 - **WHEN** someone swaps records 1 and 2 with their tags
-- **THEN** the reader uses index 1 to check the tag that Seal created with index 2
+- **THEN** the reader derives the nonce from the record's current position by appending index 1 to the file's nonce prefix
+- **AND** authentication fails because Seal created the tag with the nonce for position 2
 - **AND** the reader rejects the file before it releases any file data
 
 ### Requirement: Private metadata
