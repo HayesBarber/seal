@@ -8,7 +8,7 @@ Seal can process version 1 streams. Users need commands to encrypt one file and 
 
 - Add `seal encrypt [-o] <file>` and `seal decrypt <file>` on macOS.
 - Read passwords from the terminal with echo off. Confirm the password for encryption.
-- Append `.seal` to the original filename by default. Use `-o` to obfuscate the basename.
+- Append `.seal` to the original filename by default. With `-o`, use a random filename without an extension.
 - Restore the authenticated basename in the encrypted file's directory on decryption.
 - Publish a complete output only if its destination is free. Keep the source on success, failure and cancellation.
 - Defer source deletion, batch processing and recursive traversal to later changes.

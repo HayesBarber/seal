@@ -20,7 +20,7 @@ Register encrypt and decrypt in src/commands/root.zig. Put each handler in its o
 
 Use src/files/transfer.zig for shared file operations. Pass the I/O interface from main. Open the parent directory once. Check the final path component without following links. Open the input without following links or blocking on a FIFO. Verify the open file identity and type before prompting.
 
-Create a unique sibling with exclusive creation and mode 0600. Append `.seal` to the full source basename by default. For `encrypt -o`, generate 16 independent random bytes, encode them as lowercase hex and append `.seal`.
+Create a unique sibling with exclusive creation and mode 0600. Append `.seal` to the full source basename by default. For `encrypt -o`, encode 16 random bytes as 32 lowercase hexadecimal digits. Use these digits as the complete filename.
 
  Pass the source basename and size to the writer. For decryption, use the basename that the codec returns after it verifies EOF. Reject a destination that resolves to the source.
 

@@ -8,7 +8,7 @@
 ## 2. File transfer
 
 - [ ] 2.1 Add private temporary files, final source checks and exclusive publication. Test conflicts, write failures, sync errors, cancellation and cleanup. Run zig build test and commit with this checkbox update.
-- [ ] 2.2 Connect both codec operations to the transfer module. Verify default and obfuscated names, destination conflicts in both modes, original basename recovery, empty files and multi-record files. Check that late authentication errors leave no published plaintext. Run zig build test and commit with this checkbox update.
+- [ ] 2.2 Connect both codec operations to the transfer module. Verify the default .seal suffix and extensionless obfuscated names, destination conflicts in both modes, original basename recovery, empty files and multi-record files. Check that late authentication errors leave no published plaintext. Run zig build test and commit with this checkbox update.
 
 ## 3. Command interface
 

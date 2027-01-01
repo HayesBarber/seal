@@ -28,7 +28,7 @@ Seal SHALL read a nonempty password from the controlling terminal with echo off.
 
 ### Requirement: Encrypt one file
 
-Seal SHALL write a version 1 file in the source directory. By default, Seal SHALL append `.seal` to the full basename. With `-o`, Seal SHALL use a random basename followed by `.seal`. It SHALL store the original basename bytes and plaintext byte count in private metadata. Seal SHALL keep the source at its original path on success and failure.
+Seal SHALL write a version 1 file in the source directory. By default, Seal SHALL append `.seal` to the full basename. With `-o`, Seal SHALL use a random filename without an extension. It SHALL store the original basename bytes and plaintext byte count in private metadata. Seal SHALL keep the source at its original path on success and failure.
 
 #### Scenario: Preserve the original extension
 - **WHEN** a user runs `seal encrypt notes.txt` and notes.txt.seal is available
@@ -36,7 +36,7 @@ Seal SHALL write a version 1 file in the source directory. By default, Seal SHAL
 
 #### Scenario: Obfuscate the basename
 - **WHEN** a user runs `seal encrypt -o notes.txt`
-- **THEN** Seal creates a file with 32 random lowercase hexadecimal digits followed by `.seal`
+- **THEN** Seal creates a file whose entire name consists of 32 random lowercase hexadecimal digits
 - **AND** the private metadata contains the original basename notes.txt
 
 #### Scenario: Default output exists
@@ -50,7 +50,7 @@ Seal SHALL write a version 1 file in the source directory. By default, Seal SHAL
 
 ### Requirement: Decrypt one file
 
-Seal SHALL restore the authenticated basename in the input directory. It SHALL verify the entire stream and exact EOF before publishing plaintext. It SHALL retain the encrypted source in all cases.
+Seal SHALL accept encrypted files with or without an extension. Seal SHALL restore the authenticated basename in the input directory. It SHALL verify the entire stream and exact EOF before publishing plaintext. It SHALL retain the encrypted source in all cases.
 
 #### Scenario: Restore in a different directory
 - **WHEN** a user moves the encrypted copy of notes.txt to an empty directory and decrypts it
