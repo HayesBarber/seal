@@ -38,7 +38,7 @@ pub const Batch = struct {
     }
 
     pub fn keyFor(self: *Batch, salt: [16]u8) !Key {
-        // Only one derivation may use the 256 MiB workspace at a time.
+        // Serialize derivations. Each scrypt call allocates 128 * r * N bytes (256 MiB) for its main buffer.
         try self.mutex.lock(self.io);
         defer self.mutex.unlock(self.io);
         if (self.keys.get(salt)) |key| return key;

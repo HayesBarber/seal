@@ -21,18 +21,18 @@ fn writeRecord(output: *Writer, records: *const crypto.Records, index: u64, byte
 }
 
 /// Discard the destination on any error. The caller owns the final flush.
-pub fn encrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, metadata: format.Metadata) !void {
+pub fn encrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, private_metadata: format.PrivateMetadata) !void {
     const header = try batch.freshHeader();
-    try writeStream(batch, input, output, metadata, header);
+    try writeStream(batch, input, output, private_metadata, header);
 }
 
-fn writeStream(batch: *crypto.Batch, input: *Reader, output: *Writer, metadata: format.Metadata, header: format.Header) !void {
-    var ad: [format.limit + 2]u8 = undefined;
-    const line = header.encode(ad[0..format.limit]);
+fn writeStream(batch: *crypto.Batch, input: *Reader, output: *Writer, private_metadata: format.PrivateMetadata, header: format.Header) !void {
+    var ad: [format.max_header_bytes + 2]u8 = undefined;
+    const line = header.encode(ad[0..format.max_header_bytes]);
     const buffer = try batch.allocator.alloc(u8, chunk_size);
     defer batch.allocator.free(buffer);
     defer std.crypto.secureZero(u8, buffer);
-    const json = try metadata.encode(buffer[0..format.limit]);
+    const json = try private_metadata.encode(buffer[0..format.max_private_metadata_bytes]);
     std.mem.writeInt(u16, ad[line.len..][0..2], @intCast(json.len), .big);
     var records: crypto.Records = .{
         .key = try batch.keyFor(header.salt),
@@ -43,7 +43,7 @@ fn writeStream(batch: *crypto.Batch, input: *Reader, output: *Writer, metadata: 
     try output.writeAll(records.associated_data);
     try writeRecord(output, &records, 0, buffer[0..json.len]);
 
-    var remaining = metadata.size;
+    var remaining = private_metadata.size;
     var index: u64 = 0;
     while (remaining > 0) {
         const chunk = buffer[0..@min(remaining, chunk_size)];
@@ -66,7 +66,7 @@ test "writer emits exactly one tag per record and requires the declared size" {
         try encrypt(&batch, &input, &output, .{ .filename = "a", .size = size });
         const bytes = output.buffered();
         const start = std.mem.indexOfScalar(u8, bytes, '\n').? + 1;
-        const len = try format.length(bytes[start..][0..2].*);
+        const len = try format.privateMetadataLength(bytes[start..][0..2].*);
         const count: usize = std.math.divCeil(usize, size, chunk_size) catch unreachable;
         try testing.expectEqual(start + 2 + len + 16 + size + count * 16, bytes.len);
     }
@@ -85,10 +85,10 @@ fn readRecord(input: *Reader, records: *const crypto.Records, index: u64, buf: [
 }
 
 /// Keep the destination private until this call succeeds. The returned name borrows name_buf.
-pub fn decrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, name_buf: *[format.limit]u8) !format.Metadata {
-    var ad: [format.limit + 2]u8 = undefined;
+pub fn decrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, name_buf: *[format.max_private_metadata_bytes]u8) !format.PrivateMetadata {
+    var ad: [format.max_header_bytes + 2]u8 = undefined;
     var pos: usize = 0;
-    while (pos < format.limit) {
+    while (pos < format.max_header_bytes) {
         ad[pos] = try input.takeByte();
         pos += 1;
         if (ad[pos - 1] == '\n') break;
@@ -96,7 +96,7 @@ pub fn decrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, name_buf: 
     const header = try format.Header.parse(batch.allocator, ad[0..pos]);
     const length_bytes = ad[pos..][0..2];
     try input.readSliceAll(length_bytes);
-    const len = try format.length(length_bytes.*);
+    const len = try format.privateMetadataLength(length_bytes.*);
     var records: crypto.Records = .{
         .key = try batch.keyFor(header.salt),
         .prefix = header.nonce_prefix,
@@ -107,7 +107,7 @@ pub fn decrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, name_buf: 
     defer batch.allocator.free(buffer);
     defer std.crypto.secureZero(u8, buffer);
     try readRecord(input, &records, 0, buffer[0..len]);
-    const meta = try format.Metadata.parse(batch.allocator, buffer[0..len], name_buf);
+    const meta = try format.PrivateMetadata.parse(batch.allocator, buffer[0..len], name_buf);
     var remaining = meta.size;
     var index: u64 = 0;
     while (remaining > 0) {
@@ -122,7 +122,7 @@ pub fn decrypt(batch: *crypto.Batch, input: *Reader, output: *Writer, name_buf: 
 }
 
 fn readExample(batch: *crypto.Batch, bytes: []const u8, output: *Writer) !void {
-    var name: [format.limit]u8 = undefined;
+    var name: [format.max_private_metadata_bytes]u8 = undefined;
     var input = Reader.fixed(bytes);
     _ = try decrypt(batch, &input, output, &name);
 }
@@ -185,7 +185,7 @@ test "Seal v1 matches libsodium 1.0.22 in both directions" {
     var batch = crypto.Batch.init(testing.allocator, testing.io, "seal");
     defer batch.deinit();
     var source = Reader.fixed(&expected);
-    var name: [format.limit]u8 = undefined;
+    var name: [format.max_private_metadata_bytes]u8 = undefined;
     var plain: [5]u8 = undefined;
     var output = Writer.fixed(&plain);
     const meta = try decrypt(&batch, &source, &output, &name);
