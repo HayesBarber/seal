@@ -7,7 +7,7 @@
 
 ## 2. Stream processing
 
-- [ ] 2.1 Write streams with bounded buffers. Check empty inputs, 65535, 65536 and 65537 bytes, and mismatched source sizes. Run zig build test and commit with this checkbox update.
+- [x] 2.1 Write streams with bounded buffers. Check empty inputs, 65535, 65536 and 65537 bytes, and mismatched source sizes. Run zig build test and commit with this checkbox update.
 - [ ] 2.2 Read streams and require exact EOF. Test wrong passwords, altered headers, damaged tags, reordered chunks, truncation and appended bytes. Run zig build test and commit with this checkbox update.
 
 ## 3. Compatibility checks
