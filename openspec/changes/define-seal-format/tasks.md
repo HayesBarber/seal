@@ -2,7 +2,7 @@
 
 ## 1. Format and keys
 
-- [ ] 1.1 Add public header and private metadata parsing in src/codec/format.zig. Register inline tests in src/main.zig. Check invalid lengths, duplicate fields, unsafe names and unsupported versions. Run zig build test and commit with this checkbox update.
+- [x] 1.1 Add public header and private metadata parsing in src/codec/format.zig. Register inline tests in src/main.zig. Check invalid lengths, duplicate fields, unsafe names and unsupported versions. Run zig build test and commit with this checkbox update.
 - [ ] 1.2 Add batch key derivation and record authentication in src/codec/crypto.zig. Test fixed inputs, counter byte order and key reuse per salt. Run zig build test and commit with this checkbox update.
 
 ## 2. Stream processing

@@ -7,4 +7,5 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     _ = root;
+    _ = @import("codec/format.zig");
 }
