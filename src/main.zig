@@ -7,6 +7,7 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     _ = root;
+    _ = @import("files/transfer.zig");
     _ = @import("codec/stream.zig");
     _ = @import("codec/crypto.zig");
     _ = @import("codec/format.zig");
