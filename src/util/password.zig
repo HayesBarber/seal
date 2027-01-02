@@ -39,12 +39,12 @@ pub const Password = struct {
         self.len = 0;
     }
 
-    pub fn read(self: *Password, io: std.Io, confirm: bool) !void {
+    pub fn read(self: *Password, io: std.Io, mode: enum { once, confirm }) !void {
         const fd = posix.openat(std.c.AT.FDCWD, "/dev/tty", .{ .ACCMODE = .RDWR, .CLOEXEC = true, .NOCTTY = true }, 0) catch return error.NoControllingTerminal;
         const tty: std.Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
         defer tty.close(io);
         var terminal: Terminal = .{ .fd = fd };
-        try self.prompt(&terminal, confirm);
+        try self.prompt(&terminal, mode == .confirm);
     }
 
     fn prompt(self: *Password, terminal: anytype, confirm: bool) !void {

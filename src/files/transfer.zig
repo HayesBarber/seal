@@ -10,37 +10,67 @@ const stream = @import("../codec/stream.zig");
 const crypto = @import("../codec/crypto.zig");
 const format = @import("../codec/format.zig");
 
-pub const Operation = enum { encrypt, obfuscate, decrypt };
 pub const Name = [format.max_private_metadata_bytes]u8;
 
-/// The returned basename borrows dest. Keep the source open through publication.
-pub fn transfer(source: *const Source, batch: *crypto.Batch, operation: Operation, dest: *Name) ![]const u8 {
-    try password.checkInterrupt();
-    var stage = try Temporary.create(source);
-    defer stage.cleanup();
-    var read_buf: [16384]u8 = undefined;
-    defer std.crypto.secureZero(u8, &read_buf);
-    var write_buf: [16384]u8 = undefined;
-    defer std.crypto.secureZero(u8, &write_buf);
-    var reader = source.file.reader(source.io, &read_buf);
-    var writer = stage.file.?.writerStreaming(source.io, &write_buf);
-    const name = switch (operation) {
-        .encrypt, .obfuscate => blk: {
-            try stream.encrypt(batch, &reader.interface, &writer.interface, .{
-                .filename = source.name,
-                .size = @intCast(source.initial.size),
-            });
-            break :blk try std.fmt.bufPrint(dest, "{s}.seal", .{source.name});
-        },
-        .decrypt => (try stream.decrypt(batch, &reader.interface, &writer.interface, dest)).filename,
-    };
-    try stage.finish(&writer);
-    if (operation == .obfuscate) {
-        return publishRandom(&stage, dest, temporary.randomName);
+pub const Transfer = struct {
+    stage: Temporary,
+    read_buf: [16384]u8 = undefined,
+    write_buf: [16384]u8 = undefined,
+
+    pub fn init(source: *const Source) !Transfer {
+        try password.checkInterrupt();
+        return .{ .stage = try Temporary.create(source) };
     }
-    try stage.publish(name);
-    return name;
-}
+
+    pub fn deinit(self: *Transfer) void {
+        defer self.stage.cleanup();
+        std.crypto.secureZero(u8, &self.read_buf);
+        std.crypto.secureZero(u8, &self.write_buf);
+    }
+
+    fn reader(self: *Transfer) Io.File.Reader {
+        const source = self.stage.source;
+        return source.file.reader(source.io, &self.read_buf);
+    }
+
+    fn writer(self: *Transfer) Io.File.Writer {
+        return self.stage.file.?.writerStreaming(self.stage.source.io, &self.write_buf);
+    }
+
+    pub fn encrypt(self: *Transfer, batch: *crypto.Batch) !void {
+        const source = self.stage.source;
+        var input = self.reader();
+        var output = self.writer();
+        try stream.encrypt(batch, &input.interface, &output.interface, .{
+            .filename = source.name,
+            .size = @intCast(source.initial.size),
+        });
+        try self.stage.finish(&output);
+    }
+
+    /// Return the authenticated basename in dest after verifying the entire input.
+    pub fn decrypt(self: *Transfer, batch: *crypto.Batch, dest: *Name) ![]const u8 {
+        var input = self.reader();
+        var output = self.writer();
+        const meta = try stream.decrypt(batch, &input.interface, &output.interface, dest);
+        try self.stage.finish(&output);
+        return meta.filename;
+    }
+
+    pub fn publish(self: *Transfer, name: []const u8) !void {
+        try self.stage.publish(name);
+    }
+
+    pub fn publishDefault(self: *Transfer, dest: *Name) ![]const u8 {
+        const name = try std.fmt.bufPrint(dest, "{s}.seal", .{self.stage.source.name});
+        try self.publish(name);
+        return name;
+    }
+
+    pub fn publishObfuscated(self: *Transfer, dest: *Name) ![]const u8 {
+        return publishRandom(&self.stage, dest, temporary.randomName);
+    }
+};
 
 fn publishRandom(stage: *Temporary, dest: *Name, generate: *const fn (Io) anyerror![32]u8) ![]const u8 {
     while (true) {
@@ -63,16 +93,22 @@ test "single-file transfers keep both sources and restore authenticated names" {
     var name: Name = undefined;
     var buf: [65537]u8 = undefined;
     const content: [65537]u8 = @splat(23);
-    for ([_]Operation{ .encrypt, .obfuscate }) |op| {
-        const data = if (op == .encrypt) content[0..0] else content[0..];
+    for ([_]bool{ false, true }) |obfuscate| {
+        const data = if (!obfuscate) content[0..0] else content[0..];
         try dir.writeFile(io, .{ .sub_path = "note.txt", .data = data });
         const source = try Source.open(dir, io, "note.txt");
         defer source.close();
         var encrypted_name: Name = undefined;
-        const encrypted = try transfer(&source, &batch, op, &encrypted_name);
-        if (op == .encrypt) {
+        var encryption = try Transfer.init(&source);
+        defer encryption.deinit();
+        try encryption.encrypt(&batch);
+        const encrypted = if (obfuscate) try encryption.publishObfuscated(&encrypted_name) else try encryption.publishDefault(&encrypted_name);
+        if (!obfuscate) {
             try testing.expectEqualStrings("note.txt.seal", encrypted);
-            try testing.expectError(error.PathAlreadyExists, transfer(&source, &batch, op, &name));
+            var duplicate = try Transfer.init(&source);
+            defer duplicate.deinit();
+            try duplicate.encrypt(&batch);
+            try testing.expectError(error.PathAlreadyExists, duplicate.publishDefault(&name));
         } else {
             try testing.expectEqual(32, encrypted.len);
             for (encrypted) |c| try testing.expect(std.ascii.isHex(c) and !std.ascii.isUpper(c));
@@ -80,13 +116,17 @@ test "single-file transfers keep both sources and restore authenticated names" {
         try testing.expectEqualSlices(u8, data, try dir.readFile(io, "note.txt", &buf));
         const sealed = try Source.open(dir, io, encrypted);
         defer sealed.close();
-        try testing.expectError(error.PathAlreadyExists, transfer(&sealed, &batch, .decrypt, &name));
+        var restoration = try Transfer.init(&sealed);
+        defer restoration.deinit();
+        const restored = try restoration.decrypt(&batch, &name);
+        try testing.expectEqualStrings("note.txt", restored);
+        try testing.expectError(error.PathAlreadyExists, restoration.publish(restored));
         try dir.rename("note.txt", dir, "saved", io);
-        try testing.expectEqualStrings("note.txt", try transfer(&sealed, &batch, .decrypt, &name));
+        try restoration.publish(restored);
         try testing.expectEqualSlices(u8, data, try dir.readFile(io, "note.txt", &buf));
         try sealed.check();
         try dir.deleteFile(io, "saved");
-        if (op == .obfuscate) {
+        if (obfuscate) {
             try dir.deleteFile(io, "note.txt");
             const file = try dir.openFile(io, encrypted, .{ .mode = .read_write });
             defer file.close(io);
@@ -96,7 +136,9 @@ test "single-file transfers keep both sources and restore authenticated names" {
             try file.writePositionalAll(io, buf[0..1], offset);
             const damaged = try Source.open(dir, io, encrypted);
             defer damaged.close();
-            try testing.expectError(error.AuthenticationFailed, transfer(&damaged, &batch, .decrypt, &name));
+            var invalid = try Transfer.init(&damaged);
+            defer invalid.deinit();
+            try testing.expectError(error.AuthenticationFailed, invalid.decrypt(&batch, &name));
             try testing.expectError(error.FileNotFound, dir.access(io, "note.txt", .{}));
         }
     }
